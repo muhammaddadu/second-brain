@@ -85,6 +85,11 @@ export interface TestResult {
 export interface EmbeddingProvider {
   readonly model: string;
   embed(texts: string[]): Promise<number[][]>;
+  /**
+   * Largest number of inputs per request, when the provider knows. Indexing honours it so pages
+   * match what the provider actually does per round-trip — which is also how often progress moves.
+   */
+  maxBatch?(): number;
 }
 
 /** Full provider adapter (ADR 0008). Index/search use only the {@link EmbeddingProvider} subset. */

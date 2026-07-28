@@ -481,13 +481,26 @@ export interface EmbedProgress {
   total: number;
 }
 
-/** Chunks embedded per provider round-trip during {@link embedPending}. */
+/** Upper bound on chunks per provider round-trip during {@link embedPending}. */
 const EMBED_PAGE = 64;
+
+/** Let the host's event loop run between pages, so a long pass can't starve IPC or the UI. */
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
 
 /**
  * Compute and store embeddings for every chunk still missing one for the provider's model (ADR
- * 0007). This is the slow, network-bound half of indexing — it reports progress and stops if the
- * index is closed (vault switch). Throws if the provider fails, so the caller can surface it.
+ * 0007). This is the slow half of indexing — it reports progress and stops if the index is closed
+ * (vault switch). Throws if the provider fails, so the caller can surface it.
+ *
+ * Two things here are about **not freezing the host** (this runs in the Electron main process, which
+ * also serves every IPC call):
+ * - Each page's writes go in **one transaction**. Storing vectors one at a time means a WAL commit
+ *   and fsync per chunk: measured at 26 s for 521 chunks with an instant embedder — i.e. the write
+ *   path, not inference, was the cost, and the app appeared hung (see LEARNINGS).
+ * - The loop **yields between pages**, and page size respects the provider's own batch limit, so
+ *   progress moves visibly and queued IPC gets served.
  */
 export async function embedPending(
   index: SearchIndex,
@@ -500,24 +513,31 @@ export async function embedPending(
     onProgress?.({ done: 0, total: 0 });
     return;
   }
+  // Respect the provider's batch limit: the on-device adapter embeds 16 at a time, so pages of 64
+  // just delayed progress reporting by 4×.
+  const pageSize = Math.max(1, Math.min(EMBED_PAGE, provider.maxBatch?.() ?? EMBED_PAGE));
   let done = 0;
   while (index.isOpen() && (shouldContinue?.() ?? true)) {
-    const batch = index.pendingChunks(provider.model, EMBED_PAGE);
+    const batch = index.pendingChunks(provider.model, pageSize);
     if (batch.length === 0) break;
     const vectors = await provider.embed(batch.map((c) => c.text));
     if (!index.isOpen()) return;
     let stored = 0;
-    batch.forEach((chunk, i) => {
-      const vec = vectors[i];
-      if (vec) {
-        index.setEmbedding(chunk.id, provider.model, vec);
-        stored += 1;
-      }
+    // One commit for the page, not one per chunk.
+    await index.transaction(async () => {
+      batch.forEach((chunk, i) => {
+        const vec = vectors[i];
+        if (vec) {
+          index.setEmbedding(chunk.id, provider.model, vec);
+          stored += 1;
+        }
+      });
     });
     // Guard against a misbehaving provider that returns no usable vectors — don't spin forever.
     if (stored === 0) break;
     done += stored;
     onProgress?.({ done: Math.min(done, total), total });
+    await yieldToEventLoop();
   }
   onProgress?.({ done: total, total });
 }

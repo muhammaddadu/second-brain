@@ -204,6 +204,9 @@ Projects/                     # a database folder
 
 - **Schema (`database.json`)** — documented, deterministically serialized JSON: an array of **property definitions** `{ id, name, type, options? }` (`type` ∈ `text | number | select | multiSelect | date | checkbox | url`; stable `id` so renaming a property never rewrites rows) plus saved **views** `{ name, type: "table" | "board", … }`. Views are presentation, not data.
 - **Row values live in note metadata** — a row's typed values sit under `meta.properties` keyed by property id, alongside the v1 `meta` keys; the note body is the row's page content. In a Markdown-format row this is the frontmatter `properties` map (same keys, YAML-typed) — a database folder works the same in either format. Because a row *is* a note, the editor, hybrid search, Markdown export, watcher, and every agent/CLI/MCP tool operate on rows unchanged.
+- **Bulk index writes go in one transaction** — the keyword passes *and* the embedding pass. Storing
+  vectors one at a time means a WAL commit per chunk, which is slow enough to look like a hang on a
+  vault of a few hundred notes (see `LEARNINGS.md`). Guarded by a regression test.
 - **Derived views read notes cheaply.** Indexing and the vault-wide link scan need only title, tags,
   and plain text, so they use the format registry's `readText` — for a Markdown note that is YAML +
   a regex strip, never a Markdown→blocks conversion. Both paths read *every* note in the vault (the

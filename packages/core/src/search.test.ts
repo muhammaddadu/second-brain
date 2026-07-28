@@ -238,6 +238,45 @@ describe('semantic + hybrid search (embeddings, ADR 0007)', () => {
     expect(progress.at(-1)).toBeGreaterThan(0);
   });
 
+  it('honours the provider batch limit, so progress moves per batch not per 64', async () => {
+    const batched = { ...fakeProvider, maxBatch: () => 4 };
+    const sizes: number[] = [];
+    const spy = {
+      ...batched,
+      embed: async (texts: string[]) => {
+        sizes.push(texts.length);
+        return batched.embed(texts);
+      },
+    };
+    await embedPending(index, spy);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(4);
+  });
+
+  it('stores a page of vectors in one transaction, not one commit per chunk', async () => {
+    // Regression guard: per-chunk auto-commit meant a WAL fsync per vector — 26 s for 521 chunks
+    // with an instant embedder, which froze the app's main process (LEARNINGS). The bound is ~50×
+    // the fixed cost, so this fails on a return to per-chunk commits, not on a slow machine.
+    const many = Array.from({ length: 400 }, (_, i) => ({
+      path: `Bulk/note-${i}.note.json`,
+      title: `Bulk ${i}`,
+      tags: [],
+      hash: `h${i}`,
+      text: `Chunk text number ${i} for the bulk embedding pass.`,
+    }));
+    await index.transaction(async () => {
+      for (const entry of many) index.upsert(entry);
+    });
+    const pending = index.pendingCount(fakeProvider.model);
+    expect(pending).toBeGreaterThanOrEqual(400);
+
+    const started = performance.now();
+    await embedPending(index, fakeProvider);
+    const elapsed = performance.now() - started;
+
+    expect(index.pendingCount(fakeProvider.model)).toBe(0);
+    expect(elapsed).toBeLessThan(8000);
+  }, 30_000);
+
   it('finds a note by meaning with no keyword overlap (semantic leg)', async () => {
     await embedPending(index, fakeProvider);
     // "ocean" appears in neither note; keyword search finds nothing…
