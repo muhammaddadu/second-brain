@@ -9,8 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { serializeNote } from './envelope.js';
+import { collectVaultLinks } from './links.js';
 import { indexPath, openSearchIndex, rebuildIndex, type SearchIndex } from './search.js';
-import { initVault, openVault, type Vault } from './vault.js';
+import { openVault, type Vault } from './vault.js';
+import { initVault } from './vault-init.js';
 
 const NOTE_COUNT = 1000;
 const FOLDERS = 20;
@@ -83,4 +85,65 @@ describe('search performance (E4, PRD §4.3)', () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(1000);
   }, 60_000);
+});
+
+/**
+ * The same vault size in **Markdown** (E12 / ADR 0013). This guards the regression that made a real
+ * Markdown folder lock the app up: indexing and the vault-wide link scan read every note, and doing
+ * that through the Markdown→blocks converter cost ~5× more and blocked the Electron main process.
+ * They now use the format registry's cheap text read, so a Markdown vault indexes like a JSON one.
+ * The bound is deliberately loose (a slow CI box, not a benchmark) — it fails on a return to
+ * per-note conversion, which was seconds, not milliseconds.
+ */
+describe('markdown vault indexing performance (E12)', () => {
+  let root: string;
+  let vault: Vault;
+  let index: SearchIndex;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'brain-perf-md-'));
+    await initVault(root, { defaultFormat: 'markdown' });
+    vault = openVault(root, { defaultFormat: 'markdown' });
+  });
+  afterEach(async () => {
+    index?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('indexes and link-scans a 1000-note Markdown vault in a few seconds, not minutes', async () => {
+    for (let f = 0; f < FOLDERS; f += 1) {
+      await mkdir(join(root, `Folder${f}`), { recursive: true });
+    }
+    await Promise.all(
+      Array.from({ length: NOTE_COUNT }, (_, i) => {
+        const word = VOCAB[i % VOCAB.length] ?? 'misc';
+        const text =
+          `---\nversion: 1\ntitle: Note ${i}\ntags:\n  - ${word}\n---\n\n` +
+          `# Note ${i}\n\nThis note covers **${word}** and *${VOCAB[(i * 7) % VOCAB.length]}*.\n\n` +
+          `- a point about ${VOCAB[(i * 3) % VOCAB.length]}\n- another point\n\n` +
+          `Links to [[Note ${(i + 1) % NOTE_COUNT}]]. Every entry mentions the vault.\n`;
+        return writeFile(join(root, `Folder${i % FOLDERS}`, `note-${i}.md`), text, 'utf8');
+      }),
+    );
+
+    index = openSearchIndex(indexPath(vault));
+    const indexStart = performance.now();
+    await rebuildIndex(vault, index);
+    const indexElapsed = performance.now() - indexStart;
+
+    // The link scan is the per-note-open cost (backlinks), so it matters as much as indexing.
+    const linkStart = performance.now();
+    const { links } = await collectVaultLinks(vault);
+    const linkElapsed = performance.now() - linkStart;
+
+    // Markdown syntax was stripped, and content is genuinely searchable.
+    const hits = index.search('vault');
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0]?.snippet).not.toContain('**');
+    // Wikilinks survived the plain-text strip and resolved across the vault.
+    expect(links.length).toBeGreaterThan(NOTE_COUNT / 2);
+
+    expect(indexElapsed).toBeLessThan(15_000);
+    expect(linkElapsed).toBeLessThan(15_000);
+  }, 120_000);
 });

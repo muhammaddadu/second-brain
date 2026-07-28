@@ -12,6 +12,7 @@ import type {
   GraphData,
   ImportResult,
   NoteEnvelope,
+  NoteFormatId,
   NoteRef,
   PropertyType,
   ProviderKind,
@@ -29,6 +30,9 @@ export const IPC = {
   appearance: 'app:appearance',
   appearanceChanged: 'app:appearance-changed',
   createVault: 'app:create-vault',
+  convertVault: 'app:convert-vault',
+  convertStatus: 'app:convert-status',
+  setDefaultFormat: 'app:set-default-format',
   pickVault: 'app:pick-vault',
   openRecent: 'app:open-recent',
   recentVaults: 'app:recent-vaults',
@@ -105,6 +109,11 @@ export const IPC = {
 export interface VaultInfo {
   name: string;
   root: string;
+  /**
+   * Format new notes in this vault get (ADR 0013). A note's own format always follows its file
+   * extension — this is the default, and what the Markdown-vault notice keys off.
+   */
+  defaultFormat: NoteFormatId;
 }
 
 /**
@@ -122,6 +131,22 @@ export interface Appearance {
 export interface RecentVault {
   name: string;
   path: string;
+}
+
+/** Progress of a whole-vault format conversion, pushed to the renderer. */
+export interface ConvertStatus {
+  done: number;
+  total: number;
+  path: string;
+}
+
+/** Result of converting the open vault to another note format. */
+export interface ConvertVaultOutcome {
+  converted: number;
+  skipped: number;
+  failed: { path: string; reason: string }[];
+  /** The vault reopened in its new format, for the header/state to follow. */
+  info: VaultInfo;
 }
 
 /** User preferences (persisted; the seam for more settings over time). */
@@ -251,8 +276,17 @@ export interface VaultApi {
   appearance(): Promise<Appearance>;
   /** Subscribe to live appearance changes (system light/dark, transparency). Returns unsubscribe. */
   onAppearanceChange(listener: (appearance: Appearance) => void): () => void;
-  /** Create and open a fresh vault at the suggested path; returns the opened vault. */
-  createVault(): Promise<VaultInfo>;
+  /**
+   * Create and open a fresh vault at the suggested path; returns the opened vault. `format` chooses
+   * what new notes are (ADR 0013); omitted → the app default.
+   */
+  createVault(format?: NoteFormatId): Promise<VaultInfo>;
+  /** Change the format new notes get in the open vault (existing notes are untouched). */
+  setDefaultFormat(format: NoteFormatId): Promise<VaultInfo>;
+  /** Rewrite every note in the open vault in `format`; originals go to trash. */
+  convertVault(format: NoteFormatId): Promise<ConvertVaultOutcome>;
+  /** Subscribe to whole-vault conversion progress. Returns unsubscribe. */
+  onConvertStatus(listener: (status: ConvertStatus) => void): () => void;
   /** Open a folder chosen via the OS picker as a vault; null if the user cancels. */
   pickVault(): Promise<VaultInfo | null>;
   /** Reopen a previously-used vault by path; null if it's no longer a valid vault. */

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exportNoteToMarkdown } from './import-export.js';
 import { importFileAsNote } from './import-file.js';
 import { blocksToText } from './search.js';
-import { initVault, openVault, readNote, type Vault } from './vault.js';
+import { openVault, readNote, type Vault } from './vault.js';
+import { initVault } from './vault-init.js';
 
 const encode = (s: string) => new TextEncoder().encode(s);
 

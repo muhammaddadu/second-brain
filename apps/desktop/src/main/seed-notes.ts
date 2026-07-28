@@ -1,13 +1,16 @@
 /**
  * Starter-vault content: a small, folder-organised set that explains the product and gives
  * search / RAG something real to work with — not an empty tree. Only seeded on create, never when
- * opening an existing folder. Authored as native block JSON directly so main never imports the
- * Markdown converter (jsdom can't be bundled into the Electron main process).
+ * opening an existing folder. Authored as native block JSON directly rather than as Markdown source,
+ * so seeding a JSON vault never loads the Markdown converter at all. In a Markdown vault, core
+ * renders these blocks to Markdown on write (the converter is an external dep of the main build —
+ * see LEARNINGS on jsdom bundling).
  */
 import {
   addProperty,
   createDatabase,
   createNote,
+  defaultNoteExtension,
   readRules,
   setRowProperty,
   type Vault,
@@ -34,6 +37,7 @@ const mermaid = (src: string): unknown => ({
 });
 
 interface SeedNote {
+  /** Vault-relative path **without** a note extension — the vault's format supplies it (ADR 0013). */
   path: string;
   title: string;
   tags: string[];
@@ -42,7 +46,7 @@ interface SeedNote {
 
 const SEED_NOTES: SeedNote[] = [
   {
-    path: 'Welcome.note.json',
+    path: 'Welcome',
     title: 'Welcome',
     tags: ['guide'],
     blocks: [
@@ -62,7 +66,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Guide/Organising with folders and tags.note.json',
+    path: 'Guide/Organising with folders and tags',
     title: 'Organising with folders and tags',
     tags: ['guide', 'organisation'],
     blocks: [
@@ -79,7 +83,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Guide/Finding anything — search and RAG.note.json',
+    path: 'Guide/Finding anything — search and RAG',
     title: 'Finding anything — search and RAG',
     tags: ['guide', 'search'],
     blocks: [
@@ -96,7 +100,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Guide/AI agents and your rules.note.json',
+    path: 'Guide/AI agents and your rules',
     title: 'AI agents and your rules',
     tags: ['guide', 'agents'],
     blocks: [
@@ -113,7 +117,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Guide/Diagrams and rich content.note.json',
+    path: 'Guide/Diagrams and rich content',
     title: 'Diagrams and rich content',
     tags: ['guide', 'diagrams'],
     blocks: [
@@ -128,7 +132,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Ideas/Why local-first and private by default.note.json',
+    path: 'Ideas/Why local-first and private by default',
     title: 'Why local-first and private by default',
     tags: ['ideas', 'principles'],
     blocks: [
@@ -147,7 +151,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'Journal/Example daily note.note.json',
+    path: 'Journal/Example daily note',
     title: 'Example daily note',
     tags: ['journal'],
     blocks: [
@@ -163,7 +167,7 @@ const SEED_NOTES: SeedNote[] = [
     ],
   },
   {
-    path: 'People/Ada Lovelace.note.json',
+    path: 'People/Ada Lovelace',
     title: 'Ada Lovelace',
     tags: ['person'],
     blocks: [
@@ -204,21 +208,21 @@ async function seedExampleDatabase(vault: Vault): Promise<void> {
     priority: number;
   }> = [
     {
-      file: 'Set up my vault.note.json',
+      file: 'Set up my vault',
       title: 'Set up my vault',
       text: 'Created the vault and read the guide. Rows are ordinary notes — open one and write.',
       status: 'Done',
       priority: 1,
     },
     {
-      file: 'Try the board view.note.json',
+      file: 'Try the board view',
       title: 'Try the board view',
       text: 'Switch this database to Board and drag this card to Done.',
       status: 'In progress',
       priority: 2,
     },
     {
-      file: 'Plan something new.note.json',
+      file: 'Plan something new',
       title: 'Plan something new',
       text: 'Add your own rows with New row, or let an agent file them for you.',
       status: 'Planned',
@@ -226,20 +230,21 @@ async function seedExampleDatabase(vault: Vault): Promise<void> {
     },
   ];
   for (const row of rows) {
-    await createNote(vault, `${folder}/${row.file}`, {
+    const rowPath = `${folder}/${row.file}${defaultNoteExtension(vault)}`;
+    await createNote(vault, rowPath, {
       title: row.title,
       tags: ['project'],
       blocks: [p(row.text)],
     });
-    await setRowProperty(vault, folder, `${folder}/${row.file}`, status.id, row.status);
-    await setRowProperty(vault, folder, `${folder}/${row.file}`, priority.id, row.priority);
+    await setRowProperty(vault, folder, rowPath, status.id, row.status);
+    await setRowProperty(vault, folder, rowPath, priority.id, row.priority);
   }
 }
 
 export async function seedStarterVault(vault: Vault): Promise<void> {
   for (const note of SEED_NOTES) {
     try {
-      await createNote(vault, note.path, {
+      await createNote(vault, `${note.path}${defaultNoteExtension(vault)}`, {
         title: note.title,
         tags: note.tags,
         blocks: note.blocks,

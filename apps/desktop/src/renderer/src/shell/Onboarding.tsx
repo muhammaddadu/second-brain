@@ -4,10 +4,25 @@
  * wall of text, then one obvious action. Entrance animations stagger in and respect reduced-motion
  * (neutralized globally in styles.css). See ux/index.md § First run.
  */
+import type { NoteFormatId } from '@brain/core/paths';
 import { ChevronRight, FolderOpen, FolderPlus } from 'lucide-react';
 import { useState } from 'react';
 import type { RecentVault, VaultInfo } from '../../../shared/ipc';
 import { tildify } from '../lib/format';
+
+/**
+ * The note-format choice for a new vault (ADR 0013) — one line of consequence each, JSON
+ * preselected, and never a wall in front of the primary action. Format is per-file, so this is a
+ * default for new notes rather than a lock-in; Settings can change it and conversion runs both ways.
+ */
+const FORMAT_CHOICES: { id: NoteFormatId; label: string; blurb: string }[] = [
+  {
+    id: 'json',
+    label: 'Rich (JSON)',
+    blurb: 'Exact editor fidelity — nothing is ever reformatted.',
+  },
+  { id: 'markdown', label: 'Markdown', blurb: 'Plain .md files you can edit and diff anywhere.' },
+];
 
 /** A warm, minimal illustration: a floating note card resting on a second one — paper, not a flowchart. */
 function WelcomeArt() {
@@ -81,6 +96,8 @@ export function Onboarding({
   onReady: (info: VaultInfo) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<NoteFormatId>('json');
+  const chosen = FORMAT_CHOICES.find((c) => c.id === format) ?? FORMAT_CHOICES[0];
 
   async function run(action: () => Promise<VaultInfo | null>) {
     if (busy) return;
@@ -122,7 +139,7 @@ export function Onboarding({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void run(() => window.vault.createVault())}
+            onClick={() => void run(() => window.vault.createVault(format))}
             data-testid="create-vault"
             className="bg-accent text-accent-ink flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left transition-opacity hover:opacity-90 disabled:opacity-60"
           >
@@ -133,6 +150,30 @@ export function Onboarding({
             </span>
           </button>
 
+          {/* Note format for the new vault — a quiet default, not a decision gate. */}
+          <div className="px-1">
+            <div className="border-edge bg-raised flex gap-1 rounded-lg border p-1">
+              {FORMAT_CHOICES.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  aria-pressed={format === choice.id}
+                  disabled={busy}
+                  onClick={() => setFormat(choice.id)}
+                  data-testid={`format-${choice.id}`}
+                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+                    format === choice.id ? 'bg-accent/12 text-accent' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-faint mt-1.5 px-1 text-xs">
+              {chosen?.blurb} You can switch or convert later.
+            </p>
+          </div>
+
           <button
             type="button"
             disabled={busy}
@@ -140,7 +181,12 @@ export function Onboarding({
             className="border-edge bg-raised hover:border-accent/50 flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors disabled:opacity-60"
           >
             <FolderOpen size={20} strokeWidth={1.75} className="text-muted shrink-0" />
-            <span className="text-sm font-medium">Open an existing folder…</span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Open an existing folder…</span>
+              <span className="text-muted block truncate text-xs">
+                Already have Markdown notes? They open in place.
+              </span>
+            </span>
           </button>
         </div>
 

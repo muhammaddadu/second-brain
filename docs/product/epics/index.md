@@ -30,7 +30,10 @@ Epic IDs are stable (never renumbered); **table order is the build order**.
 | [E8](E8-databases.md) | Databases | Done ✓ | E2, E3 |
 | [E9](E9-wikilinks.md) | Wikilinks | Done ✓ | E2, E4 |
 | [E11](E11-multi-hop-recall.md) | Multi-hop recall | Done ✓ | E4, E6, E9 |
+| [E12](E12-markdown-vaults.md) | Markdown-powered vaults | Done ✓ | E0, E2, E3, E8 |
 | [E10](E10-deeper-memory-semantics.md) | Deeper memory semantics | **Proposed** (decide later; multi-hop graduated to E11) | E4, E6, E9 if pursued |
+
+> **E12 shipped 2026-07-28.** It makes a vault's note format a choice — Markdown-powered or JSON-powered — with per-file dispatch so an existing folder of `.md` notes opens and edits in place ([ADR 0013](../../adr/0013-per-file-note-format-markdown-vaults.md)).
 
 > **E10 is not in the active build order.** It parks remaining reference-inspired ideas (memory status, richer auto-linking, capture pipelines). Multi-hop recall shipped as [E11](E11-multi-hop-recall.md). Cloud-hosted memory stays out — see E10.
 
@@ -54,6 +57,10 @@ graph LR
     E4 --> E11[E11 Multi-hop recall]
     E6 --> E11
     E9 --> E11
+    E0 --> E12[E12 Markdown vaults]
+    E2 --> E12
+    E3 --> E12
+    E8 --> E12
 ```
 
 ## Testing is first-class

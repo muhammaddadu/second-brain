@@ -6,8 +6,9 @@
 import type { EmbeddingSettings } from '@brain/core';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { Settings } from '../../../shared/ipc';
+import type { Settings, VaultInfo } from '../../../shared/ipc';
 import { AgentAccessSettings } from './AgentAccessSettings';
+import { NoteFormatSettings } from './NoteFormatSettings';
 import { SemanticSearchSettings } from './SemanticSearchSettings';
 
 const THEME_OPTIONS = [
@@ -16,7 +17,13 @@ const THEME_OPTIONS = [
   { value: 'dark', label: 'Dark', Icon: Moon },
 ] as const;
 
-export function SettingsPage() {
+export function SettingsPage({
+  info,
+  onVaultChange,
+}: {
+  info: VaultInfo;
+  onVaultChange: (info: VaultInfo) => void;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
 
   useEffect(() => {
@@ -82,6 +89,8 @@ export function SettingsPage() {
           </label>
         </section>
       )}
+
+      <NoteFormatSettings info={info} onVaultChange={onVaultChange} />
 
       {settings && (
         <SemanticSearchSettings

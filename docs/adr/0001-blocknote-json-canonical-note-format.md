@@ -1,6 +1,6 @@
 # 0001. Store notes as BlockNote JSON; Markdown becomes an export/input format
 
-**Status:** accepted
+**Status:** accepted · amended by [ADR 0013](0013-per-file-note-format-markdown-vaults.md) (its "revisit if" condition was met — Markdown may now be a vault's canonical format; JSON remains canonical for JSON vaults and everything below still governs them)
 **Date:** 2026-07-07
 **Deciders:** Muhammad Dadu (owner)
 

@@ -32,6 +32,7 @@ import {
   replace,
 } from './shell/history';
 import { ImportProgress } from './shell/ImportProgress';
+import { MarkdownVaultNotice } from './shell/MarkdownVaultNotice';
 import { Onboarding } from './shell/Onboarding';
 import { UpdateBanner } from './shell/UpdateBanner';
 import { useUndo } from './shell/useUndo';
@@ -304,7 +305,7 @@ function Workspace({
         </nav>
         <main className="content-surface scroll-stable min-w-0 flex-1 overflow-y-auto">
           {route.name === 'settings' ? (
-            <SettingsPage />
+            <SettingsPage info={info} onVaultChange={onSwitch} />
           ) : route.name === 'graph' ? (
             <GraphView onOpenNote={(path) => navigate({ name: 'note', path })} />
           ) : route.name === 'database' ? (
@@ -325,6 +326,7 @@ function Workspace({
         </main>
       </div>
       <UpdateBanner />
+      <MarkdownVaultNotice info={info} />
       <ImportProgress />
       {undoMgr.toast && (
         <div

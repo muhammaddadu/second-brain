@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initVault, openVault, readNote } from '@brain/core';
@@ -96,6 +96,12 @@ describe('brain CLI (in-process)', () => {
     expect(nodes.some((n: { name: string }) => n.name === 'a')).toBe(true);
   });
 
+  it('creates a note without an extension, using the vault format', async () => {
+    const created = await brain('create', 'Notes/Bare', '--title', 'Bare');
+    expect(created.code).toBe(0);
+    expect(created.out.join('\n')).toContain('Notes/Bare.note.json');
+  });
+
   it('tags: add and remove, then trash', async () => {
     await brain('create', 'n.note.json', '--title', 'N', '--tags', 'x,y');
     const added = await brain('tag', 'n.note.json', '--add', 'z', '--remove', 'x', '--json');
@@ -107,5 +113,84 @@ describe('brain CLI (in-process)', () => {
     expect(JSON.parse(tree.out.join('\n')).some((n: { name: string }) => n.name === 'N')).toBe(
       false,
     );
+  });
+});
+
+describe('brain CLI — note formats (E12 / ADR 0013)', () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'brain-cli-fmt-'));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function brain(...argv: string[]): Promise<{ code: number; out: string[]; err: string[] }> {
+    const c = capture();
+    const code = await run([...argv, '--vault', root], c.io);
+    return { code, out: c.out, err: c.err };
+  }
+
+  it('init --format markdown makes a Markdown vault whose notes are .md', async () => {
+    const init = await brain('init', '--format', 'markdown');
+    expect(init.code).toBe(0);
+    expect(init.out.join('\n')).toContain('markdown');
+
+    const created = await brain('create', 'Notes/Ocean', '--title', 'Ocean', '--content', 'Tides.');
+    expect(created.out.join('\n')).toContain('Notes/Ocean.md');
+
+    const raw = await readFile(join(root, 'Notes/Ocean.md'), 'utf8');
+    expect(raw.startsWith('---\n')).toBe(true);
+    expect(raw).toContain('title: Ocean');
+    expect(raw).toContain('Tides.');
+
+    // …and the rest of the CLI works on it unchanged.
+    expect((await brain('search', 'Tides')).out.join('\n')).toContain('Notes/Ocean.md');
+    expect((await brain('read', 'Notes/Ocean.md')).out.join('\n')).toContain('Tides.');
+  });
+
+  it('init rejects an unknown format', async () => {
+    const init = await brain('init', '--format', 'yaml');
+    expect(init.code).toBe(1);
+    expect(init.err.join('\n')).toMatch(/--format must be one of/);
+  });
+
+  it('init detects an existing Markdown folder', async () => {
+    await mkdir(join(root, 'Notes'), { recursive: true });
+    await writeFile(join(root, 'Notes/Existing.md'), '# Existing\n\nHello.\n', 'utf8');
+    expect((await brain('init')).out.join('\n')).toContain('markdown');
+    expect((await brain('read', 'Notes/Existing.md')).out.join('\n')).toContain('Hello.');
+  });
+
+  it('tells you to init when the folder is not a vault', async () => {
+    const tree = await brain('tree');
+    expect(tree.code).toBe(1);
+    expect(tree.err.join('\n')).toMatch(/brain init/);
+  });
+
+  it('convert rewrites one note, and --all converts the vault', async () => {
+    await brain('init', '--format', 'json');
+    await brain('create', 'a', '--title', 'A', '--content', 'alpha');
+    await brain('create', 'b', '--title', 'B', '--content', 'beta');
+
+    const one = await brain('convert', 'a.note.json', '--to', 'markdown');
+    expect(one.code).toBe(0);
+    expect(one.out.join('\n')).toContain('a.note.json → a.md');
+    expect(await readFile(join(root, 'a.md'), 'utf8')).toContain('title: A');
+
+    const all = await brain('convert', '--all', '--to', 'markdown');
+    expect(all.code).toBe(0);
+    expect(all.out.join('\n')).toMatch(/Converted 1 note\(s\) to markdown/);
+    // The vault default followed the conversion.
+    const created = await brain('create', 'c', '--title', 'C');
+    expect(created.out.join('\n')).toContain('c.md');
+  });
+
+  it('convert requires a valid --to', async () => {
+    await brain('init');
+    const bad = await brain('convert', '--all', '--to', 'xml');
+    expect(bad.code).toBe(1);
+    expect(bad.err.join('\n')).toMatch(/--to must be one of/);
   });
 });

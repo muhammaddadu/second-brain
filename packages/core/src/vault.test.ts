@@ -130,11 +130,11 @@ describe('vault operations', () => {
     const { tmpdir } = await import('node:os');
     const dir = await mkdtemp(join(tmpdir(), 'brain-init-'));
     try {
-      const { initVault, isVault } = await import('./vault.js');
+      const { initVault, isVault } = await import('./vault-init.js');
       expect(await isVault(dir)).toBe(false);
-      await initVault(dir, () => FIXTURE_TIMESTAMP);
+      await initVault(dir, { now: () => FIXTURE_TIMESTAMP });
       expect(await isVault(dir)).toBe(true);
-      await initVault(dir, () => FIXTURE_TIMESTAMP); // idempotent — no throw
+      await initVault(dir, { now: () => FIXTURE_TIMESTAMP }); // idempotent — no throw
       expect(await isVault(dir)).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });

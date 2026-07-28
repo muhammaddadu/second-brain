@@ -17,8 +17,12 @@ A local-first desktop second brain: notes in owner-chosen folders and tags, rich
 
 ### §3.1 Vault & notes
 
-- A vault is a directory on disk chosen by the owner. Notes are BlockNote JSON envelopes — metadata + the editor's native block document, persisted losslessly (format owned by [data-model](../architecture/data-model.md); rationale in [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md)).
-- The vault remains usable without the app: note files are documented, deterministically serialized JSON (git- and grep-workable), and whole-vault Markdown export is always available (§4.4).
+- A vault is a directory on disk chosen by the owner. A note is **one file**, in one of two documented formats (format owned by [data-model](../architecture/data-model.md); rationale in [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md) and [ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)):
+  - **JSON-powered** (`.note.json`) — a BlockNote JSON envelope: metadata + the editor's native block document, persisted losslessly. Maximum editor fidelity.
+  - **Markdown-powered** (`.md`) — YAML frontmatter (the same envelope metadata) + a Markdown body. Directly editable in any text editor, at the cost of the constraints in the capability matrix ([data-model](../architecture/data-model.md) → Note formats).
+- **The owner chooses.** Creating a vault offers Markdown or JSON as the format for new notes; opening an existing folder of `.md` notes works in place — no import, no conversion, no second copy. Format is resolved **per file**, so a vault may hold both, and conversion in either direction is a supported operation.
+- Whatever the format, the app states its constraints up front rather than discovering them as data loss, and every other capability (editing, search/RAG, databases, wikilinks, agent surfaces) behaves identically.
+- The vault remains usable without the app: note files are documented and deterministically serialized (git- and grep-workable), and whole-vault Markdown export is always available (§4.4).
 - Create, read, update, rename, move, delete (to trash — no silent permanent loss) for notes and folders.
 - External changes (editor, git pull, agent writes) are picked up by the app without restart.
 
@@ -75,7 +79,7 @@ A local-first desktop second brain: notes in owner-chosen folders and tags, rich
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.
 - **§4.2 Data safety.** Files are the single source of truth; deletes are recoverable; no data lives only in the index or app state.
 - **§4.3 Performance.** Vaults of several thousand notes stay responsive: tree navigation and note open feel instant; search returns in well under a second. (Numbers to be firmed up when E4 lands.)
-- **§4.4 Longevity.** No lock-in: uninstalling the app loses nothing but the UI. Note files are documented JSON, and whole-vault Markdown export is a supported, tested operation — the escape hatch must always work.
+- **§4.4 Longevity.** No lock-in: uninstalling the app loses nothing but the UI. Note files are a documented format (JSON envelope or Markdown + frontmatter), whole-vault Markdown export is a supported, tested operation, and format conversion works both ways — the escape hatch must always work. A Markdown-powered vault is already its own escape hatch.
 
 ## §5 Out of scope (v1)
 
@@ -85,14 +89,17 @@ Sync/multi-device, mobile, collaboration/multi-user, agent permission tiers, att
 
 - Owner can go from a fresh machine to browsing and editing their vault in under 10 minutes.
 - An agent, given only the MCP server and a request like the §3.6 example, files updates in places the owner judges correct without being given paths.
-- Editor fidelity: open a note, edit in BlockNote, save, reopen — nothing is lost or reformatted; blocks untouched by the edit are byte-identical in the file.
+- Editor fidelity **(JSON vault)**: open a note, edit in BlockNote, save, reopen — nothing is lost or reformatted; blocks untouched by the edit are byte-identical in the file.
+- Editor fidelity **(Markdown vault)**: the same round-trip preserves the note's *content* and its Markdown-expressible structure; formatting normalizes to the converter's output. The difference is stated to the owner before they choose ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)).
+- An owner points the app at an existing folder of Markdown notes and edits one, in place, without an import step (§3.1).
 - Escape hatch: whole-vault Markdown export produces a readable Markdown tree of every note with no owner intervention (§4.4).
 - Search finds a note by meaning, not just keywords, in a 1000+ note vault.
 - An agent adds a Mermaid diagram to a note via MCP/CLI — writing plain Markdown, no schema knowledge — and it renders as a diagram in the app with no owner intervention (§3.7).
 
 ## §7 Open questions
 
-- **§7.1 BlockNote ↔ Markdown fidelity.** ~~Decide which blocks round-trip and what happens to the rest.~~ **Resolved by [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md):** notes are stored as BlockNote JSON, so editing is lossless by construction; Markdown conversion (lossy by BlockNote's design) happens only at import/export boundaries where loss is acceptable.
+- **§7.1 BlockNote ↔ Markdown fidelity.** ~~Decide which blocks round-trip and what happens to the rest.~~ **Resolved by [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md):** notes are stored as BlockNote JSON, so editing is lossless by construction; Markdown conversion (lossy by BlockNote's design) happens only at import/export boundaries where loss is acceptable. **Extended by [ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md):** a vault may now *choose* Markdown as its resting format, accepting that boundary loss on every save in exchange for plain-text files — a documented trade, not a silent one (see §7.5).
 - **§7.2 Local embedding model.** Which local embedding model/runtime balances quality and install size (decide in E4).
 - **§7.3 Concurrency mechanism.** ~~File locking vs. last-write-wins + watcher refresh vs. single-writer daemon.~~ **Resolved by [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md):** atomic write-then-rename + watcher-driven refresh + SQLite WAL; the never-clobber conflict guard shipped in E3.
 - **§7.4 Diagram/embed types beyond Mermaid.** Which further first-class types (e.g. Graphviz/DOT, math/KaTeX, Excalidraw sketches) and in what order. Text-based languages slot into the §3.7 renderer registry; anything with a non-text or binary format needs a [data-model](../architecture/data-model.md) decision first (it strains the text-content and Markdown-export rules). Decide per type as demand appears, starting during E7.
+- **§7.5 Markdown-vault ergonomics.** Open, to settle during/after [E12](epics/E12-markdown-vaults.md): whether save-time normalization of externally authored Markdown is acceptable in daily use (if not, the answer is per-block dirty tracking or a Markdown-native editing path, not more warnings), and how far to chase Obsidian frontmatter compatibility (`tags` shape, aliases, dataview-style keys) before it starts constraining the envelope.

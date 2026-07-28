@@ -64,3 +64,44 @@ export async function createFixtureVault(): Promise<FixtureVault> {
     cleanup: () => rm(root, { recursive: true, force: true }),
   };
 }
+
+/** The synthetic `.md` notes seeded into a Markdown fixture vault, by vault-relative path. */
+export const FIXTURE_MARKDOWN_NOTES: Record<string, string> = {
+  // Full envelope in frontmatter — what the app itself writes (ADR 0013).
+  'Journal/2026-07-08.md': `---
+version: 1
+title: Tuesday
+tags:
+  - journal
+created: ${FIXTURE_TIMESTAMP}
+updated: ${FIXTURE_TIMESTAMP}
+---
+
+Wrote the Markdown adapter. See [[Alpha]].
+`,
+  // No frontmatter at all, and an unknown key elsewhere — an "arbitrary Markdown folder" note.
+  'Notes/Plain Note.md': '# Plain Note\n\nJust Markdown, no header.\n',
+  'Notes/Foreign.md': `---
+title: Foreign
+aliases:
+  - Old Name
+tags: alpha, beta
+---
+
+Written by another tool.
+`,
+};
+
+/**
+ * Create a fresh temp-dir vault of **Markdown** notes, as if the owner pointed the app at an
+ * existing `.md` folder: no `.brain/` marker, no JSON notes (E12 / ADR 0013).
+ */
+export async function createMarkdownFixtureVault(): Promise<FixtureVault> {
+  const root = await mkdtemp(join(tmpdir(), 'brain-md-vault-'));
+  for (const [relPath, text] of Object.entries(FIXTURE_MARKDOWN_NOTES)) {
+    const abs = join(root, relPath);
+    await mkdir(join(abs, '..'), { recursive: true });
+    await writeFile(abs, text, 'utf8');
+  }
+  return { root, cleanup: () => rm(root, { recursive: true, force: true }) };
+}

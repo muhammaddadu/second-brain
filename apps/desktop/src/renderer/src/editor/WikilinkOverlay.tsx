@@ -5,7 +5,7 @@
  * text. Rendering-only: it never mutates stored content except the explicit insert the user picks.
  */
 
-import { NOTE_EXTENSION, noteDisplayName } from '@brain/core/paths';
+import { noteDisplayName, noteExtensionOf } from '@brain/core/paths';
 import type { NoteRef } from '@brain/core/wikilinks';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { FileText } from 'lucide-react';
@@ -23,9 +23,14 @@ interface OpenState {
   coords: { left: number; bottom: number };
 }
 
-/** The link target we write for a note: its vault path without the extension (e.g. People/Robert). */
+/**
+ * The link target we write for a note: its vault path without the extension (e.g. People/Robert).
+ * Extension-free on purpose — a wikilink never names a format (ADR 0013), so the link keeps working
+ * if the note is later converted.
+ */
 function targetFor(path: string): string {
-  return path.endsWith(NOTE_EXTENSION) ? path.slice(0, -NOTE_EXTENSION.length) : path;
+  const ext = noteExtensionOf(path);
+  return ext ? path.slice(0, -ext.length) : path;
 }
 
 export function WikilinkOverlay({

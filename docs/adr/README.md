@@ -6,7 +6,7 @@ Significant architecture decisions, one per file, append-only. A decision is nev
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-blocknote-json-canonical-note-format.md) | Store notes as BlockNote JSON; Markdown becomes an export/input format | accepted |
+| [0001](0001-blocknote-json-canonical-note-format.md) | Store notes as BlockNote JSON; Markdown becomes an export/input format | accepted (amended by [0013](0013-per-file-note-format-markdown-vaults.md)) |
 | [0002](0002-vault-concurrency-atomic-write-rename.md) | Coordinate concurrent vault writes with atomic write-then-rename + watcher, not locking or a daemon | accepted |
 | [0003](0003-headless-markdown-conversion-server-util.md) | Convert Markdown in headless core via @blocknote/server-util | accepted |
 | [0004](0004-databases-as-folders-of-notes-with-schema.md) | Model databases as a folder of notes plus a schema descriptor, values in note metadata | accepted |
@@ -18,3 +18,4 @@ Significant architecture decisions, one per file, append-only. A decision is nev
 | [0010](0010-wikilinks-plain-text-with-nondestructive-rendering.md) | Wikilinks: plain `[[target]]` text, path-then-title resolution, non-destructive rendering | accepted |
 | [0011](0011-packaging-and-distribution-electron-builder.md) | Package & distribute with electron-builder (per-OS installers; signing credential-gated) | accepted |
 | [0012](0012-macos-code-signing-fastlane-match-api-key.md) | Sign macOS builds with fastlane match; notarize with an App Store Connect API key | accepted |
+| [0013](0013-per-file-note-format-markdown-vaults.md) | Dispatch note format per file; let a vault default to Markdown or JSON | accepted |

@@ -5,6 +5,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   type Appearance,
+  type ConvertStatus,
   type ImportProgressStatus,
   type IndexStatus,
   IPC,
@@ -21,7 +22,14 @@ const vault: VaultApi = {
     ipcRenderer.on(IPC.appearanceChanged, handler);
     return () => ipcRenderer.removeListener(IPC.appearanceChanged, handler);
   },
-  createVault: () => ipcRenderer.invoke(IPC.createVault),
+  createVault: (format) => ipcRenderer.invoke(IPC.createVault, format),
+  setDefaultFormat: (format) => ipcRenderer.invoke(IPC.setDefaultFormat, format),
+  convertVault: (format) => ipcRenderer.invoke(IPC.convertVault, format),
+  onConvertStatus: (listener) => {
+    const handler = (_event: unknown, status: ConvertStatus) => listener(status);
+    ipcRenderer.on(IPC.convertStatus, handler);
+    return () => ipcRenderer.removeListener(IPC.convertStatus, handler);
+  },
   pickVault: () => ipcRenderer.invoke(IPC.pickVault),
   openRecent: (path) => ipcRenderer.invoke(IPC.openRecent, path),
   recentVaults: () => ipcRenderer.invoke(IPC.recentVaults),

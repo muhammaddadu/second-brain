@@ -8,22 +8,21 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { atomicWriteFile } from './atomic.js';
-import {
-  CURRENT_ENVELOPE_VERSION,
-  type NoteEnvelope,
-  type NoteMeta,
-  parseNote,
-  serializeNote,
-  setTags,
-} from './envelope.js';
+import { CURRENT_ENVELOPE_VERSION, type NoteEnvelope, type NoteMeta, setTags } from './envelope.js';
 import { InvalidPathError, NoteConflictError, NoteExistsError } from './errors.js';
+import { type NoteFormat, type NoteText, noteFormatForPath } from './note-format.js';
 import {
   BRAIN_DIR,
-  NOTE_EXTENSION,
+  DEFAULT_NOTE_FORMAT,
+  isIgnoredPath,
+  isReservedRootFile,
+  NOTE_FORMAT_EXTENSIONS,
+  type NoteFormatId,
+  noteDisplayName,
+  noteExtensionOf,
   ORDER_FILE,
   RULES_FILE,
   TRASH_DIRNAME,
-  VAULT_MARKER_FILE,
 } from './paths.js';
 import { listTree } from './tree.js';
 
@@ -33,11 +32,20 @@ export type Clock = () => string;
 export interface VaultOptions {
   /** Defaults to wall-clock ISO time. */
   now?: Clock;
+  /**
+   * Format for **new** notes in this vault (ADR 0013). Existing notes are always read and written in
+   * their own format, resolved from their extension — this only decides what `createNote` and
+   * friends produce. Defaults to {@link DEFAULT_NOTE_FORMAT}; surfaces normally pass the value
+   * recorded in the vault marker (see `loadVault`).
+   */
+  defaultFormat?: NoteFormatId;
 }
 
 export interface Vault {
   readonly root: string;
   readonly now: Clock;
+  /** Format used for notes this vault creates; per-file format still wins on read/write. */
+  readonly defaultFormat: NoteFormatId;
 }
 
 /** Fields a caller may set when creating a note; the rest of the envelope is filled in. */
@@ -57,31 +65,19 @@ export function openVault(root: string, options: VaultOptions = {}): Vault {
   return {
     root: resolve(root),
     now: options.now ?? defaultClock,
+    defaultFormat: options.defaultFormat ?? DEFAULT_NOTE_FORMAT,
   };
 }
 
-/**
- * Create the directory (if needed) and mark it as a vault by writing the {@link VAULT_MARKER_FILE}
- * under {@link BRAIN_DIR}. Idempotent — safe to call on an existing vault. This is what makes
- * first-run setup "create a folder and go" without the user hand-building anything.
- */
-export async function initVault(root: string, now: Clock = defaultClock): Promise<void> {
-  const abs = resolve(root);
-  await mkdir(join(abs, BRAIN_DIR), { recursive: true });
-  const marker = join(abs, BRAIN_DIR, VAULT_MARKER_FILE);
-  if (!(await pathExists(marker))) {
-    await atomicWriteFile(marker, `${JSON.stringify({ version: 1, created: now() }, null, 2)}\n`);
-  }
-}
-
-/** Whether a directory is a Second Brain vault (has the marker under {@link BRAIN_DIR}). */
-export async function isVault(root: string): Promise<boolean> {
-  return pathExists(join(resolve(root), BRAIN_DIR, VAULT_MARKER_FILE));
+/** The extension new notes in this vault get — the vault's default format's extension. */
+export function defaultNoteExtension(vault: Vault): string {
+  return NOTE_FORMAT_EXTENSIONS[vault.defaultFormat];
 }
 
 /**
  * Resolve any vault-relative path to an absolute path, rejecting anything that escapes the vault
- * root or reaches into the reserved {@link BRAIN_DIR}. The trust boundary for caller paths.
+ * root or reaches into a directory the vault never touches ({@link isIgnoredPath} — `.git`,
+ * {@link BRAIN_DIR}, `node_modules`, …). The trust boundary for caller paths.
  */
 function resolveInVault(vault: Vault, relPath: string): string {
   const abs = resolve(vault.root, relPath);
@@ -89,21 +85,37 @@ function resolveInVault(vault: Vault, relPath: string): string {
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
     throw new InvalidPathError(`path escapes the vault: ${relPath}`);
   }
-  if (rel.split(/[\\/]/)[0] === BRAIN_DIR) {
-    throw new InvalidPathError(`path is inside reserved ${BRAIN_DIR}: ${relPath}`);
+  // Nothing inside an ignored directory is vault content — `.git` above all, where a stray write can
+  // corrupt the owner's repository. Hiding these from the tree is not enough: without this check a
+  // caller could still name one directly (`.git/hooks/notes.md`) and have core read or write it.
+  if (isIgnoredPath(rel.split(/[\\/]/).join('/'))) {
+    throw new InvalidPathError(`path is inside a directory the vault never touches: ${relPath}`);
+  }
+  // `RULES.md` / `AGENTS.md` are plain Markdown at the root by deliberate exception; now that `.md`
+  // is a note extension, vault operations must not treat them as notes or folders.
+  if (isReservedRootFile(rel.split(/[\\/]/).join('/'))) {
+    throw new InvalidPathError(`path is a reserved vault file: ${relPath}`);
   }
   return abs;
 }
 
-/** Like {@link resolveInVault}, but also requires the path to be a `.note.json` file. */
-function resolveNotePath(vault: Vault, relPath: string): string {
-  if (!relPath.endsWith(NOTE_EXTENSION)) {
-    throw new InvalidPathError(`note path must end with ${NOTE_EXTENSION}: ${relPath}`);
-  }
-  return resolveInVault(vault, relPath);
+/**
+ * Like {@link resolveInVault}, but also requires the path to be a note file in a known format —
+ * and returns that format alongside the absolute path, so callers read/write through the right codec
+ * without re-deriving it (ADR 0013).
+ */
+function resolveNote(vault: Vault, relPath: string): { abs: string; format: NoteFormat } {
+  const format = noteFormatForPath(relPath);
+  return { abs: resolveInVault(vault, relPath), format };
 }
 
-async function pathExists(absPath: string): Promise<boolean> {
+/** Just the absolute path of a note, for operations that move bytes without parsing them. */
+function resolveNotePath(vault: Vault, relPath: string): string {
+  return resolveNote(vault, relPath).abs;
+}
+
+/** Whether a filesystem path exists. Shared with vault-init (one implementation). */
+export async function pathExists(absPath: string): Promise<boolean> {
   try {
     await stat(absPath);
     return true;
@@ -112,10 +124,20 @@ async function pathExists(absPath: string): Promise<boolean> {
   }
 }
 
-/** Read and parse a note by its vault-relative path. */
+/** Read and parse a note by its vault-relative path, in whichever format the file uses. */
 export async function readNote(vault: Vault, relPath: string): Promise<NoteEnvelope> {
-  const abs = resolveNotePath(vault, relPath);
-  return parseNote(await readFile(abs, 'utf8'));
+  const { abs, format } = resolveNote(vault, relPath);
+  return format.parse(await readFile(abs, 'utf8'));
+}
+
+/**
+ * Read a note's metadata and plain text **without** building its block document — the cheap read for
+ * derived views that scan the whole vault (index, link graph). Use {@link readNote} when you need the
+ * document itself (the editor, export, conversion).
+ */
+export async function readNoteText(vault: Vault, relPath: string): Promise<NoteText> {
+  const { abs, format } = resolveNote(vault, relPath);
+  return format.readText(await readFile(abs, 'utf8'));
 }
 
 /**
@@ -127,7 +149,7 @@ export async function createNote(
   relPath: string,
   input: CreateNoteInput = {},
 ): Promise<NoteEnvelope> {
-  const abs = resolveNotePath(vault, relPath);
+  const { abs, format } = resolveNote(vault, relPath);
   if (await pathExists(abs)) {
     throw new NoteExistsError(`note already exists: ${relPath}`);
   }
@@ -146,7 +168,7 @@ export async function createNote(
     meta,
     blocks: input.blocks ?? [],
   };
-  await atomicWriteFile(abs, serializeNote(note));
+  await atomicWriteFile(abs, await format.serialize(note));
   return note;
 }
 
@@ -159,13 +181,13 @@ export async function writeNote(
   relPath: string,
   note: NoteEnvelope,
 ): Promise<NoteEnvelope> {
-  const abs = resolveNotePath(vault, relPath);
+  const { abs, format } = resolveNote(vault, relPath);
   const timestamp = vault.now();
   const updated: NoteEnvelope = {
     ...note,
     meta: { ...note.meta, created: note.meta.created ?? timestamp, updated: timestamp },
   };
-  await atomicWriteFile(abs, serializeNote(updated));
+  await atomicWriteFile(abs, await format.serialize(updated));
   return updated;
 }
 
@@ -283,10 +305,17 @@ export async function moveNote(vault: Vault, fromRel: string, toRel: string): Pr
   await atomicRename(fromAbs, toAbs);
 }
 
-/** Rename a note within its current folder, keeping its location. `newName` includes the extension. */
+/**
+ * Rename a note within its current folder, keeping its location. `newName` includes the extension,
+ * which must be the note's **own** format's extension: renaming never changes format (that would
+ * leave the file's bytes in the wrong format) — `convertNote` does that.
+ */
 export async function renameNote(vault: Vault, relPath: string, newName: string): Promise<string> {
-  if (!newName.endsWith(NOTE_EXTENSION)) {
-    throw new InvalidPathError(`new name must end with ${NOTE_EXTENSION}: ${newName}`);
+  const currentExt = noteExtensionOf(relPath);
+  if (!currentExt || noteExtensionOf(newName) !== currentExt) {
+    throw new InvalidPathError(
+      `new name must keep the note's ${currentExt ?? 'note'} extension: ${newName}`,
+    );
   }
   if (newName.includes('/') || newName.includes('\\')) {
     throw new InvalidPathError(`new name must not contain path separators: ${newName}`);
@@ -316,8 +345,9 @@ export async function createNoteWithUniqueName(
   folder: string,
   base: string,
 ): Promise<string> {
+  const extension = defaultNoteExtension(vault);
   for (let n = 0; ; n += 1) {
-    const name = `${numberedName(base, n)}${NOTE_EXTENSION}`;
+    const name = `${numberedName(base, n)}${extension}`;
     const relPath = folder ? `${folder}/${name}` : name;
     try {
       await createNote(vault, relPath, { title: base });
@@ -360,11 +390,13 @@ export async function setNoteTitle(
   if (!trimmed) return { path: relPath, title: '' };
   await updateNoteTitle(vault, relPath, trimmed);
   const base = titleToFilenameBase(trimmed);
-  const currentBase = basename(relPath, NOTE_EXTENSION);
+  // The note keeps its own format, so the filename keeps its own extension.
+  const extension = noteExtensionOf(relPath) ?? defaultNoteExtension(vault);
+  const currentBase = noteDisplayName(relPath);
   if (!base || base === currentBase) return { path: relPath, title: trimmed };
   const dir = dirname(relPath);
   for (let n = 0; ; n += 1) {
-    const name = `${numberedName(base, n)}${NOTE_EXTENSION}`;
+    const name = `${numberedName(base, n)}${extension}`;
     if (dir !== '.' && `${dir}/${name}` === relPath) return { path: relPath, title: trimmed };
     try {
       return { path: await renameNote(vault, relPath, name), title: trimmed };

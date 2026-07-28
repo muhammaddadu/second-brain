@@ -15,7 +15,7 @@ import {
   useCreateBlockNote,
 } from '@blocknote/react';
 import type { NoteEnvelope } from '@brain/core';
-import { noteDisplayName } from '@brain/core/paths';
+import { noteDisplayName, noteExtensionOf, noteFormatOf } from '@brain/core/paths';
 import type { NoteRef } from '@brain/core/wikilinks';
 import { AlertTriangle, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -220,7 +220,17 @@ export function NoteEditor({
         placeholder="Untitled"
         className="text-ink placeholder:text-faint w-full border-none bg-transparent font-serif text-3xl font-semibold outline-none"
       />
-      <TagEditor path={path} initial={initialTags} onSaved={(hash) => rememberOwnWrite(hash)} />
+      <div className="mt-1 flex items-center gap-2">
+        <TagEditor path={path} initial={initialTags} onSaved={(hash) => rememberOwnWrite(hash)} />
+        {/* Which on-disk format this note is (ADR 0013) — per file, so it's a property of the note. */}
+        <span
+          className="text-faint shrink-0 text-xs"
+          title={`Stored as ${noteExtensionOf(path) ?? 'an unknown format'}`}
+          data-testid="note-format"
+        >
+          {noteFormatOf(path) === 'markdown' ? 'Markdown' : 'Rich'}
+        </span>
+      </div>
       <div className="mt-6">
         <BlockNoteView
           editor={editor}

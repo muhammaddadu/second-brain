@@ -6,7 +6,7 @@
  * the tree immediately; the watcher keeps it live for external changes.
  */
 import type { TreeNode } from '@brain/core';
-import { NOTE_EXTENSION } from '@brain/core/paths';
+import { NOTE_FORMAT_EXTENSIONS, noteExtensionOf } from '@brain/core/paths';
 import { ChevronDown, ChevronRight, Database, FileText, FolderPlus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FileImportPlan } from '../../../shared/ipc';
@@ -155,10 +155,12 @@ export function FolderTree({
     if (!trimmed || trimmed === node.name) return;
     if (trimmed.includes('/') || trimmed.includes('\\')) return;
     const isFolder = node.type === 'folder';
+    // A rename keeps the note's own format, so it keeps its own extension (ADR 0013).
+    const extension = noteExtensionOf(node.path) ?? NOTE_FORMAT_EXTENSIONS[node.format ?? 'json'];
     const renameTo = (nodePath: string, base: string) =>
       isFolder
         ? window.vault.renameFolder(nodePath, base)
-        : window.vault.rename(nodePath, `${base}${NOTE_EXTENSION}`);
+        : window.vault.rename(nodePath, `${base}${extension}`);
     return guard(async () => {
       const newPath = await renameTo(node.path, trimmed);
       await onRefresh();

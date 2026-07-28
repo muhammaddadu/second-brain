@@ -22,7 +22,7 @@ export function Hero({ primaryDownloadHref, primaryDownloadLabel }: HeroProps) {
       <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-16">
         <div>
           <div className="animate-fade-up flex flex-wrap gap-2" style={{ animationDelay: '0ms' }}>
-            {['Local-first', 'Any agent', 'Files you own'].map((chip) => (
+            {['Local-first', 'Any agent', 'Markdown or rich'].map((chip) => (
               <span
                 key={chip}
                 className="rounded-full border border-accent/25 bg-accent/[0.07] px-3 py-1 text-xs font-medium text-ink"
