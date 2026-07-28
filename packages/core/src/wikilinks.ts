@@ -5,7 +5,7 @@
  * Nothing here touches the filesystem — parsing and resolution are pure so every surface (editor
  * decoration, backlinks, graph) resolves links identically.
  */
-import { NOTE_EXTENSION, noteDisplayName } from './paths.js';
+import { NOTE_EXTENSIONS, noteDisplayName, noteExtensionOf } from './paths.js';
 
 /** One parsed reference: `target` is the link body; `alias` the optional display text after `|`. */
 export interface WikiLink {
@@ -49,12 +49,20 @@ export function resolveWikilink(target: string, notes: readonly NoteRef[]): stri
   const clean = target.trim().replace(/^\.?\//, '');
   if (!clean) return null;
 
-  // 1. Exact vault path (with or without the .note.json suffix), case-insensitive as a fallback.
-  const asPath = clean.endsWith(NOTE_EXTENSION) ? clean : `${clean}${NOTE_EXTENSION}`;
-  const exact = notes.find((n) => n.path === asPath);
-  if (exact) return exact.path;
-  const exactCI = notes.find((n) => n.path.toLowerCase() === asPath.toLowerCase());
-  if (exactCI) return exactCI.path;
+  // 1. Exact vault path, with or without a note extension — each known format's extension is tried
+  //    in turn, so `[[People/Rob]]` finds `Rob.note.json` or `Rob.md` (ADR 0013). Case-insensitive
+  //    as a fallback. Formats are equal citizens here: a link never names a format.
+  const candidates = noteExtensionOf(clean)
+    ? [clean]
+    : NOTE_EXTENSIONS.map((ext) => `${clean}${ext}`);
+  for (const candidate of candidates) {
+    const exact = notes.find((n) => n.path === candidate);
+    if (exact) return exact.path;
+  }
+  for (const candidate of candidates) {
+    const exactCI = notes.find((n) => n.path.toLowerCase() === candidate.toLowerCase());
+    if (exactCI) return exactCI.path;
+  }
 
   // 2. By title or filename (the last path segment), when it's unique. Case-insensitive.
   const needle = (clean.split('/').pop() ?? clean).toLowerCase();

@@ -2,10 +2,13 @@
  * Vault-wide wikilink relationships (ADR 0010) — derived by reading the notes, never stored: which
  * note links to which, plus the reverse (backlinks), and any targets that don't resolve. Feeds the
  * backlinks panel and the knowledge-graph link edges. Rebuildable from the files at any time.
+ *
+ * This reads *every* note in the vault, so it uses the format registry's cheap text read rather than
+ * building each note's block document — wikilinks are plain text either way (ADR 0010), and on a
+ * Markdown vault the difference is what keeps opening a note from stalling the app (see LEARNINGS).
  */
-import { blocksToText } from './search.js';
 import { collectNotePaths, listTree } from './tree.js';
-import { readNote, type Vault } from './vault.js';
+import { readNoteText, type Vault } from './vault.js';
 import { type NoteRef, resolveWikilink, wikilinkTargets } from './wikilinks.js';
 
 /** A resolved link between two notes (vault paths). */
@@ -30,10 +33,10 @@ export async function collectVaultLinks(vault: Vault): Promise<VaultLinks> {
   const targetsByNote: Array<{ from: string; targets: string[] }> = [];
   for (const path of paths) {
     try {
-      const note = await readNote(vault, path);
-      const title = typeof note.meta.title === 'string' ? note.meta.title : undefined;
+      const { meta, text } = await readNoteText(vault, path);
+      const title = typeof meta.title === 'string' ? meta.title : undefined;
       notes.push({ path, title });
-      targetsByNote.push({ from: path, targets: wikilinkTargets(blocksToText(note.blocks)) });
+      targetsByNote.push({ from: path, targets: wikilinkTargets(text) });
     } catch {
       // A note that fails to read simply contributes no links.
     }

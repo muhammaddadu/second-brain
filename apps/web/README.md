@@ -9,6 +9,9 @@ One-page marketing site for **Second Brain**: Vite + React + Tailwind v4, matchi
 The site sells the **shipped** product only:
 
 - Local vault on disk; desktop app for humans; MCP + `brain` CLI for agents
+- **Markdown or rich JSON notes** — open an existing `.md` folder and edit it in place, or pick the
+  format for new notes and convert either way ([E12](../../docs/product/epics/E12-markdown-vaults.md),
+  [ADR 0013](../../docs/adr/0013-per-file-note-format-markdown-vaults.md))
 - `RULES.md`, hybrid search, knowledge graph, **multi-hop recall**, databases, wikilinks
 - Vision: agents summarise/file the day; the next agent reuses that context (including graph walks)
 

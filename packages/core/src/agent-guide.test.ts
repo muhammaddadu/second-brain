@@ -48,4 +48,24 @@ describe('syncAgentGuide', () => {
     await syncAgentGuide(openVault(fixture.root));
     expect(await readFile(guidePath(), 'utf8')).toBe(theirs);
   });
+
+  it('describes the format the vault actually uses (ADR 0013)', async () => {
+    await syncAgentGuide(openVault(fixture.root, { defaultFormat: 'markdown' }));
+    const text = await readFile(guidePath(), 'utf8');
+    expect(text).toContain('Markdown-powered vault');
+    expect(text).toContain('YAML frontmatter');
+    expect(text).toContain('`<Title>.md`');
+    // The JSON envelope instructions are gone — an agent here should write Markdown.
+    expect(text).not.toContain('write a new `<Title>.note.json`');
+  });
+
+  it('refreshes an unmodified guide when the vault changes format', async () => {
+    const jsonVault = openVault(fixture.root);
+    await syncAgentGuide(jsonVault);
+    expect(await readFile(guidePath(), 'utf8')).toContain('Each note is a JSON envelope');
+
+    // Same version, different format — the guide must still be brought in line.
+    await syncAgentGuide(openVault(fixture.root, { defaultFormat: 'markdown' }));
+    expect(await readFile(guidePath(), 'utf8')).toBe(renderAgentGuide('markdown'));
+  });
 });

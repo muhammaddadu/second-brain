@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { importMarkdownAsNote } from './import-export.js';
 import { collectVaultLinks, getBacklinks } from './links.js';
-import { initVault, openVault, type Vault } from './vault.js';
+import { openVault, type Vault } from './vault.js';
+import { initVault } from './vault-init.js';
 
 describe('vault links (wikilinks across notes)', () => {
   let root: string;

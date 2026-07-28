@@ -7,7 +7,7 @@ import { useReveal } from '../lib/useReveal';
 const FEATURES = [
   {
     title: 'Desktop vault',
-    body: 'Folder tree, BlockNote editor, Mermaid, wikilinks. Notes are files on disk.',
+    body: 'Folder tree, BlockNote editor, Mermaid, wikilinks. Notes are files on disk — plain .md, or rich JSON when you want exact fidelity.',
     image: 'shots/shot-02.webp',
     imageAlt: 'Second Brain note editor with folder tree',
   },

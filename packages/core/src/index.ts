@@ -10,6 +10,14 @@ export {
   renderAgentGuide,
   syncAgentGuide,
 } from './agent-guide.js';
+export { blocksToText } from './blocks-text.js';
+export {
+  type ConvertNoteResult,
+  type ConvertProgress,
+  type ConvertVaultResult,
+  convertNote,
+  convertVault,
+} from './convert.js';
 export {
   addProperty,
   createDatabase,
@@ -64,6 +72,7 @@ export {
   NoteParseError,
   VaultError,
 } from './errors.js';
+export { type FrontmatterDoc, joinFrontmatter, splitFrontmatter } from './frontmatter.js';
 export {
   buildGraph,
   type GraphData,
@@ -85,15 +94,44 @@ export {
 } from './links.js';
 export { blocksToMarkdown, markdownToBlocks } from './markdown.js';
 export {
+  markdownToPlainText,
+  parseMarkdownNote,
+  readMarkdownNoteText,
+  serializeMarkdownNote,
+  unwrapHardBreaks,
+} from './markdown-note.js';
+export {
+  type NoteFormat,
+  type NoteText,
+  noteFormat,
+  noteFormatForPath,
+} from './note-format.js';
+export {
   AGENT_GUIDE_FILE,
   BRAIN_DIR,
   DATABASE_FILE,
+  DEFAULT_NOTE_FORMAT,
   entryName,
+  GIT_DIR,
+  IGNORED_DIRNAMES,
   INDEX_DB,
+  isIgnoredDirName,
+  isIgnoredPath,
+  isNoteFile,
+  isReservedRootFile,
+  MARKDOWN_NOTE_EXTENSION,
   NOTE_EXTENSION,
+  NOTE_EXTENSIONS,
+  NOTE_FORMAT_EXTENSIONS,
+  NOTE_FORMAT_IDS,
+  type NoteFormatId,
   noteDisplayName,
+  noteExtensionOf,
+  noteFormatOf,
+  notePathInFormat,
   noteTitle,
   ORDER_FILE,
+  RESERVED_ROOT_FILES,
   RULES_FILE,
   SNIPPET_CLOSE,
   SNIPPET_OPEN,
@@ -116,7 +154,6 @@ export {
   recallRelated,
 } from './recall.js';
 export {
-  blocksToText,
   type EmbedProgress,
   embedPending,
   hybridSearch,
@@ -148,14 +185,14 @@ export {
   createFolderWithUniqueName,
   createNote,
   createNoteWithUniqueName,
+  defaultNoteExtension,
   emptyTrash,
   hashNote,
-  initVault,
-  isVault,
   moveFolder,
   moveNote,
   openVault,
   readNote,
+  readNoteText,
   readRules,
   renameFolder,
   renameNote,
@@ -174,6 +211,18 @@ export {
   writeNote,
   writeRules,
 } from './vault.js';
+export {
+  CURRENT_MARKER_VERSION,
+  detectVaultFormat,
+  ensureBrainGitignored,
+  type InitVaultOptions,
+  initVault,
+  isVault,
+  loadVault,
+  readVaultMarker,
+  setDefaultNoteFormat,
+  type VaultMarker,
+} from './vault-init.js';
 export {
   type VaultChange,
   type VaultEventType,

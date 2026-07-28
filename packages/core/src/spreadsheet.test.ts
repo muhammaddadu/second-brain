@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDatabase } from './database.js';
 import { analyzeSpreadsheet, importSpreadsheetAsDatabase, parseDelimited } from './spreadsheet.js';
-import { initVault, openVault, readNote, type Vault } from './vault.js';
+import { openVault, readNote, type Vault } from './vault.js';
+import { initVault } from './vault-init.js';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 

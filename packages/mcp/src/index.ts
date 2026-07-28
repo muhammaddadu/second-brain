@@ -4,7 +4,7 @@
  * from the tool registry, and serves over stdio (what MCP clients like Claude Code spawn). All
  * logic lives in server.ts/tools.ts; this file is intentionally trivial.
  */
-import { isVault, openVault } from '@brain/core';
+import { isVault, loadVault } from '@brain/core';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createVaultServer } from './server.js';
 
@@ -19,7 +19,8 @@ async function main(): Promise<void> {
     process.stderr.write(`Not a Second Brain vault: ${vaultPath}\n`);
     process.exit(1);
   }
-  const server = createVaultServer(openVault(vaultPath));
+  // loadVault (not openVault) so notes we create use the format this vault records (ADR 0013).
+  const server = createVaultServer(await loadVault(vaultPath));
   await server.connect(new StdioServerTransport());
 }
 

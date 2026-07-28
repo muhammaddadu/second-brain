@@ -13,6 +13,19 @@ describe('watcher path helpers (pure)', () => {
     expect(isReservedPath('/vault', '/vault/.brain/index.db')).toBe(true);
     expect(isReservedPath('/vault', '/vault/Journal/a.note.json')).toBe(false);
   });
+
+  it('flags every non-content directory, at any depth', () => {
+    // Watching these recursively burns handles and floods the app with events that can never be
+    // notes — the same ignore rule the tree walk uses (ADR 0013).
+    expect(isReservedPath('/vault', '/vault/.git/objects/ab/cdef')).toBe(true);
+    expect(isReservedPath('/vault', '/vault/node_modules/pkg/README.md')).toBe(true);
+    expect(isReservedPath('/vault', '/vault/Notes/node_modules/pkg/README.md')).toBe(true);
+    expect(isReservedPath('/vault', '/vault/.obsidian/workspace.json')).toBe(true);
+    expect(isReservedPath('/vault', '/vault/vendor/lib/doc.md')).toBe(true);
+    // Real content, including a folder whose name merely contains an ignored word.
+    expect(isReservedPath('/vault', '/vault/Notes/my-vendor-notes/a.md')).toBe(false);
+    expect(isReservedPath('/vault', '/vault/Notes/a.md')).toBe(false);
+  });
 });
 
 describe('watchVault (live)', () => {

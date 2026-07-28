@@ -6,19 +6,26 @@
  */
 import {
   blocksToText,
+  convertNote,
+  convertVault,
   createNote,
+  defaultNoteExtension,
   embeddingAdapterFromEnv,
   getTags,
   hybridSearch,
   importMarkdownAsNote,
   indexPath,
+  initVault,
   isVault,
   listTree,
+  loadVault,
   markdownToBlocks,
   moveNote,
+  NOTE_FORMAT_IDS,
+  type NoteFormatId,
+  noteExtensionOf,
   noteTitle,
   openSearchIndex,
-  openVault,
   parseEdgeKinds,
   readNote,
   readRules,
@@ -48,6 +55,8 @@ const USAGE = `brain — work with a Second Brain vault from the terminal
 Usage: brain <command> [options]   (vault via --vault <path> or BRAIN_VAULT)
 
 Commands:
+  init [--format markdown|json]
+                              Create/mark a vault (format = what new notes are; default: detected)
   tree | list                 Print the folder/note tree
   read <path>                 Show a note (title + text)
   search <query> [--limit N]  Search (semantic when BRAIN_EMBED is set, else keyword)
@@ -58,6 +67,9 @@ Commands:
   move <from> <to>            Move a note
   tag <path> [--set a,b | --add x | --remove y]
   trash <path>                Delete a note to trash (recoverable)
+  convert <path> --to markdown|json
+  convert --all --to markdown|json
+                              Rewrite notes in the other format (original to trash)
   rules                       Show the vault's RULES.md
   index rebuild               Rebuild the derived search index
 
@@ -165,9 +177,55 @@ async function cmdRecall(vault: Vault, args: ParsedArgs, io: Io): Promise<number
   }
 }
 
-async function cmdCreate(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
+/** A `--format`/`--to` value, validated against the known formats. */
+function formatFlag(args: ParsedArgs, name: string): NoteFormatId | null | undefined {
+  const raw = stringFlag(args, name);
+  if (raw === undefined) return undefined;
+  return NOTE_FORMAT_IDS.includes(raw as NoteFormatId) ? (raw as NoteFormatId) : null;
+}
+
+/**
+ * `brain init [--format …]` — the only command that runs on a folder that isn't a vault yet, so it
+ * is dispatched before the is-a-vault check in {@link run}.
+ */
+async function cmdInit(vaultPath: string, args: ParsedArgs, io: Io): Promise<number> {
+  const format = formatFlag(args, 'format');
+  if (format === null) {
+    return fail(io, `init: --format must be one of ${NOTE_FORMAT_IDS.join(', ')}`);
+  }
+  const marker = await initVault(vaultPath, format ? { defaultFormat: format } : {});
+  io.out(`Vault ready at ${vaultPath} (new notes: ${marker.defaultNoteFormat})`);
+  return 0;
+}
+
+/** `brain convert <path> --to …` / `brain convert --all --to …`. */
+async function cmdConvert(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
+  const to = formatFlag(args, 'to');
+  if (to === undefined || to === null) {
+    return fail(io, `convert: --to must be one of ${NOTE_FORMAT_IDS.join(', ')}`);
+  }
+  if (boolFlag(args, 'all')) {
+    const result = await convertVault(vault, to);
+    for (const failure of result.failed) io.err(`Failed ${failure.path}: ${failure.reason}`);
+    io.out(
+      `Converted ${result.converted.length} note(s) to ${to}` +
+        `${result.skipped.length ? `, ${result.skipped.length} already ${to}` : ''}` +
+        `. New notes in this vault are now ${to}.`,
+    );
+    return result.failed.length > 0 ? 1 : 0;
+  }
   const path = args.positionals[1];
-  if (!path) return fail(io, 'create: a note path is required (e.g. Folder/Title.note.json)');
+  if (!path) return fail(io, 'convert: a note path is required (or --all)');
+  const result = await convertNote(vault, path, to);
+  io.out(result.converted ? `Converted ${result.from} → ${result.to}` : `Already ${to}: ${path}`);
+  return 0;
+}
+
+async function cmdCreate(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
+  const given = args.positionals[1];
+  if (!given) return fail(io, 'create: a note path is required (e.g. Folder/Title)');
+  // A bare path gets the vault's own extension, so an agent never has to know the format.
+  const path = noteExtensionOf(given) ? given : `${given}${defaultNoteExtension(vault)}`;
   const title = stringFlag(args, 'title');
   const tags = listFlag(args, 'tags');
   const content = stringFlag(args, 'content');
@@ -274,8 +332,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
   const vaultPath = stringFlag(args, 'vault') ?? io.env.BRAIN_VAULT;
   if (!vaultPath) return fail(io, 'No vault. Pass --vault <path> or set BRAIN_VAULT.');
-  if (!(await isVault(vaultPath))) return fail(io, `Not a Second Brain vault: ${vaultPath}`);
-  const vault = openVault(vaultPath);
+  // `init` is what makes a folder a vault, so it runs before the check every other command needs.
+  if (command === 'init') {
+    try {
+      return await cmdInit(vaultPath, args, io);
+    } catch (error) {
+      return fail(io, error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (!(await isVault(vaultPath))) {
+    return fail(io, `Not a Second Brain vault: ${vaultPath} (run \`brain init\` to create one)`);
+  }
+  // loadVault (not openVault) so new notes get the format this vault recorded (ADR 0013).
+  const vault = await loadVault(vaultPath);
 
   try {
     switch (command) {
@@ -299,6 +368,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
       case 'trash':
       case 'delete':
         return await cmdTrash(vault, args, io);
+      case 'convert':
+        return await cmdConvert(vault, args, io);
       case 'rules':
         return await cmdRules(vault, args, io);
       case 'index':

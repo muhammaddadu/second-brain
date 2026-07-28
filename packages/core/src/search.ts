@@ -17,7 +17,7 @@ import {
   encodeVector,
   fuseRankings,
 } from './embeddings.js';
-import { parseNote } from './envelope.js';
+import { noteFormatForPath } from './note-format.js';
 import { BRAIN_DIR, INDEX_DB, noteTitle, SNIPPET_CLOSE, SNIPPET_OPEN } from './paths.js';
 import { collectNotePaths, listTree } from './tree.js';
 import type { Vault } from './vault.js';
@@ -102,50 +102,7 @@ export interface SearchIndex {
   close(): void;
 }
 
-/** Recursively pull plain text out of a BlockNote document — no jsdom, so it runs in the main process. */
-export function blocksToText(blocks: unknown): string {
-  const lines: string[] = [];
-  const visitInline = (content: unknown): string => {
-    if (typeof content === 'string') return content;
-    if (!Array.isArray(content)) {
-      // Table content: { rows: [{ cells: InlineContent[][] }] }.
-      if (content && typeof content === 'object' && 'rows' in content) {
-        const rows = (content as { rows?: unknown }).rows;
-        if (Array.isArray(rows)) {
-          return rows
-            .map((r) =>
-              r && typeof r === 'object' && Array.isArray((r as { cells?: unknown }).cells)
-                ? (r as { cells: unknown[] }).cells.map(visitInline).join(' ')
-                : '',
-            )
-            .join(' ');
-        }
-      }
-      return '';
-    }
-    return content
-      .map((node) => {
-        if (!node || typeof node !== 'object') return '';
-        const n = node as { text?: unknown; content?: unknown };
-        if (typeof n.text === 'string') return n.text;
-        if (n.content !== undefined) return visitInline(n.content);
-        return '';
-      })
-      .join('');
-  };
-  const walk = (list: unknown) => {
-    if (!Array.isArray(list)) return;
-    for (const block of list) {
-      if (!block || typeof block !== 'object') continue;
-      const b = block as { content?: unknown; children?: unknown };
-      const text = visitInline(b.content).trim();
-      if (text) lines.push(text);
-      if (b.children) walk(b.children);
-    }
-  };
-  walk(blocks);
-  return lines.join('\n');
-}
+export { blocksToText } from './blocks-text.js';
 
 /** Split note text into retrieval chunks of at most {@link MAX_CHUNK_CHARS}, on line/word boundaries. */
 export function chunkText(text: string): string[] {
@@ -453,13 +410,16 @@ export async function reindexNote(
   }
   const hash = createHash('sha256').update(raw).digest('hex');
   if (index.storedHash(relPath) === hash) return false;
-  const note = parseNote(raw);
+  // Read through the note's own format — a vault may hold both (ADR 0013) — via the *cheap* path:
+  // the index only needs title, tags, and text, never the block document. The raw bytes are still
+  // what's hashed, so the incremental skip stays format-independent.
+  const { meta, text } = await noteFormatForPath(relPath).readText(raw);
   index.upsert({
     path: relPath,
-    title: noteTitle(relPath, note.meta.title),
-    tags: Array.isArray(note.meta.tags) ? note.meta.tags.filter((t) => typeof t === 'string') : [],
+    title: noteTitle(relPath, meta.title),
+    tags: Array.isArray(meta.tags) ? meta.tags.filter((t) => typeof t === 'string') : [],
     hash,
-    text: blocksToText(note.blocks),
+    text,
   });
   return true;
 }

@@ -8,9 +8,8 @@
  */
 import { NoteExistsError } from './errors.js';
 import { markdownToBlocks } from './markdown.js';
-import { NOTE_EXTENSION } from './paths.js';
 import { readSheets } from './spreadsheet.js';
-import { createNote, titleToFilenameBase, type Vault } from './vault.js';
+import { createNote, defaultNoteExtension, titleToFilenameBase, type Vault } from './vault.js';
 
 /** One import outcome: where the note landed (or why the file couldn't be converted). */
 export type ImportResult =
@@ -142,9 +141,11 @@ export async function importFileAsNote(
   }
   const blocks = await markdownToBlocks(markdown);
   const title = titleFromFileName(fileName);
+  // The imported note takes the vault's format, whatever the dropped file was (ADR 0013).
+  const extension = defaultNoteExtension(vault);
   // Unique name derived from the file's own name; never overwrite an existing note.
   for (let n = 0; ; n += 1) {
-    const name = `${title}${n === 0 ? '' : ` ${n}`}${NOTE_EXTENSION}`;
+    const name = `${title}${n === 0 ? '' : ` ${n}`}${extension}`;
     const relPath = folder ? `${folder}/${name}` : name;
     try {
       await createNote(vault, relPath, { title, blocks });

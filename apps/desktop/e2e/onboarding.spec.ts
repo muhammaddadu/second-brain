@@ -47,7 +47,11 @@ test('first run shows the welcome screen and creates a fresh vault', async () =>
   await expect(window.getByTestId('vault-name')).toHaveText('SecondBrain', { timeout: 8000 });
   // …which was really created on disk, marked as a vault, and seeded with a Welcome note.
   await stat(join(home, 'SecondBrain', '.brain', 'vault.json'));
-  await expect(window.getByRole('button', { name: 'Welcome' })).toBeVisible();
+  // Scoped to the tree: "Welcome" also appears in the Related panel (E11), so an unscoped
+  // getByRole matches two elements and trips strict mode.
+  await expect(
+    window.getByTestId('folder-tree').getByRole('button', { name: 'Welcome' }),
+  ).toBeVisible();
   // The first note opens automatically — the editor shows content, not the empty state.
   await expect(window.getByTestId('note-title')).toBeVisible({ timeout: 8000 });
   await expect(window.getByTestId('note-empty')).toHaveCount(0);

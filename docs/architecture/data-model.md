@@ -1,8 +1,8 @@
 # Data Model
 
-> **This doc owns:** what's stored and its formats — note files, the JSON envelope and metadata, tags, rules location, and the index schema. **For process shape see** [system-architecture](system-architecture.md); **for requirements see** [PRD §3.1–§3.4](../product/prd.md).
+> **This doc owns:** what's stored and its formats — note files (both formats), the envelope and metadata, tags, rules location, and the index schema. **For process shape see** [system-architecture](system-architecture.md); **for requirements see** [PRD §3.1–§3.4](../product/prd.md).
 
-**Status: partly built** — the note envelope, tree, trash, vault marker, and Markdown import/export have shipped (E0/E2/E3/E7); the derived index schema is still the spec E4 builds to. Refine here (not in code comments) as the rest lands.
+**Status: partly built** — the note envelope, tree, trash, vault marker, and Markdown import/export have shipped (E0/E2/E3/E7); the derived index schema is still the spec E4 builds to. The **Markdown note format** and per-file format dispatch shipped in [E12](../product/epics/E12-markdown-vaults.md) ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)). Refine here (not in code comments) as the rest lands.
 
 ## The vault
 
@@ -10,7 +10,8 @@ A vault is a plain directory the owner chooses. Its folder hierarchy **is** the 
 
 ```
 <vault>/
-  Journal/2026-07-07.note.json   # notes: BlockNote JSON envelope, anywhere, any depth
+  Journal/2026-07-07.note.json   # a JSON-format note (BlockNote envelope), anywhere, any depth
+  Journal/2026-07-08.md          # a Markdown-format note (frontmatter + body) — same vault, both legal
   Journal/.order.json            # optional per-folder manual order (see Manual order)
   Projects/…/index.note.json
   AGENTS.md                      # app-maintained agent guide — the filesystem contract (ADR 0009)
@@ -21,17 +22,73 @@ A vault is a plain directory the owner chooses. Its folder hierarchy **is** the 
     trash/                       # soft-deleted notes (PRD §4.2)
 ```
 
+### What counts as vault content
+
+The note tree, the search index, and the watcher all skip the same set of directories, at any depth:
+**any dot-directory** (`.brain`, `.git`, `.obsidian`, `.vscode`, …) and a small list of dependency/
+build folders (`node_modules`, `vendor`, `target`, `__pycache__`, `venv`). One predicate in core
+(`isIgnoredDirName`) so they can never disagree.
+
+`.git` is named explicitly in that list rather than left to the dot-directory rule: a vault is often
+inside a repo, and a stray write into `.git` can corrupt it, so "never touch `.git`" is a standing
+guarantee and not a side effect of a heuristic. The rule is enforced at the **path trust boundary**
+(core's `resolveInVault`), not just in the walk — otherwise a caller could still name
+`.git/hooks/notes.md` directly and have core read or write it.
+
+This is not cosmetic. A JSON vault only ever contained notes the app created, so junk directories were
+invisible for free; once `.md` became a note extension ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md))
+a folder of Markdown is often a *project* folder, where `node_modules` alone holds thousands of
+`README.md` files. Listing those as notes — and pointing a recursive watcher at `.git` — is what made
+opening such a folder lock the app up (see `LEARNINGS.md`).
+
 The presence of `.brain/vault.json` is what makes a folder a *vault* (`core.isVault`); `core.initVault` creates it. This lets first-run setup create a fresh, dedicated vault in one click and recognise previously-used folders, instead of dropping the owner into a raw folder picker over an arbitrary directory.
+
+### Vault marker (`.brain/vault.json`)
+
+```json
+{ "version": 1, "created": "2026-07-07T09:30:00Z", "defaultNoteFormat": "json" }
+```
+
+- `defaultNoteFormat` (E12 ✓) — `"json" | "markdown"`: the format used for **new** notes in this vault. It is a default, not a constraint; a note's actual format is always its own extension (see Note formats). Absent → `"json"`.
+- The marker is read-write from E12 on (`readVaultMarker` / `setDefaultNoteFormat`); it was write-once before.
+- **Opening an unmarked folder** infers the default: contains `.md` files and no `.note.json` → `"markdown"`, otherwise `"json"`. This is what makes "open my existing Markdown folder" work with no import step.
 
 ### Manual order
 
-A folder's children are shown folders-first, then alphabetical — **unless** the folder holds an `.order.json` sidecar, in which case listed children come first in that order and the rest fall back to the default sort. The file is a JSON array of on-disk entry names (a folder's directory name, a note's full `.note.json` filename), e.g. `["Ideas", "b.note.json", "a.note.json"]`. It is written by `core.setFolderOrder` (atomic write) when the user drags to reorder, and read by `core.listTree`.
+A folder's children are shown folders-first, then alphabetical — **unless** the folder holds an `.order.json` sidecar, in which case listed children come first in that order and the rest fall back to the default sort. The file is a JSON array of on-disk entry names (a folder's directory name, a note's full filename *including* whichever note extension it has), e.g. `["Ideas", "b.note.json", "a.md"]`. Converting a note's format changes its filename, so a stale order entry is simply ignored — the sidecar is advisory (below). It is written by `core.setFolderOrder` (atomic write) when the user drags to reorder, and read by `core.listTree`.
 
 It is **advisory and self-healing**: missing, partial, or malformed → default sort; unknown/stale entries are ignored and pruned on the next reorder; it never causes a note to disappear. Order lives inside the folder so it travels with the content on move/copy, and is intentionally *not* preserved by Markdown export (order is a presentation preference, not note content). Rationale and alternatives: [ADR 0005](../adr/0005-manual-ordering-per-folder-sidecar.md).
 
-## Note format
+## Note formats
 
-One note = one `.note.json` file: a JSON envelope holding metadata plus the native BlockNote document. BlockNote JSON is canonical; Markdown is an export/input format — the why lives in [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md).
+One note = **one file**, in one of two formats. Which one a given file uses is decided by **its own extension**, never by a vault-wide mode — so a vault may hold both, and converting is a per-note operation ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)). The vault marker records only the default for *new* notes.
+
+| Extension | Format | Canonical content | Fidelity |
+|-----------|--------|-------------------|----------|
+| `.note.json` | JSON envelope | `blocks` = the native BlockNote document | Exact; unchanged notes are byte-identical on rewrite |
+| `.md` (E12 ✓) | YAML frontmatter + Markdown body | the Markdown text | Content and Markdown-expressible structure survive; formatting normalizes on save |
+
+Core resolves the format through a registry (extension → parse/serialize) rather than a single constant, so a third format would be one entry. Everything above the parsed envelope — search, embeddings, graph, multi-hop recall, databases, trash, watcher, conflict guard, `.order.json` — is format-blind and behaves identically.
+
+### Capability matrix
+
+What an owner actually gives up by choosing Markdown. This table is the contract the app states up front (a one-time notice per Markdown vault); it is proven by test, not just prose (`fidelity.test.ts`).
+
+| Capability | JSON vault | Markdown vault |
+|---|---|---|
+| BlockNote fidelity | exact — the editor's document persisted verbatim | **normalized on every save**: nested children of non-list blocks flatten, styles Markdown can't express are dropped |
+| Unchanged note is byte-identical on rewrite | ✅ guaranteed | ❌ re-serialization normalizes the file |
+| Edit in any text editor · clean `git` diffs · `grep`/`sed` | ❌ (JSON; export instead) | ✅ — the reason to choose it |
+| Diagrams (Mermaid) | ✅ | ✅ — fenced ```` ```mermaid ```` survives cleanly |
+| Wikilinks, tags, titles, manual order | ✅ | ✅ — plain text / frontmatter / sidecar, all format-neutral |
+| Search, embeddings, knowledge graph, multi-hop recall | ✅ | ✅ — derived from the parsed document either way |
+| Databases (E8 rows) | ✅ `meta.properties` | ✅ `properties` in frontmatter (YAML-typed) |
+| Trash, conflict guard, live external-change pickup | ✅ | ✅ |
+| Markdown export (PRD §4.4) | on-demand conversion | already Markdown |
+
+### JSON format (`.note.json`)
+
+A JSON envelope holding metadata plus the native BlockNote document. Why JSON is the fidelity-max format: [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md).
 
 ```json
 {
@@ -52,12 +109,51 @@ One note = one `.note.json` file: a JSON envelope holding metadata plus the nati
 - Tags live *only* in `meta.tags` (one fact, one home). Folder location lives *only* in the path.
 - **Deterministic serialization:** pretty-printed, 2-space indent, fixed key order (`version`, `meta`, `blocks`), trailing newline — so an unchanged note produces a byte-identical file and git diffs stay reviewable.
 
+### Markdown format (`.md`) (E12 ✓)
+
+The **same envelope**, split across YAML frontmatter (the `meta` object plus `version`) and a Markdown body (the document). Not a minimal Obsidian-style header — carrying the full envelope keeps metadata semantics identical to JSON notes ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)).
+
+````markdown
+---
+version: 1
+title: Optional display title
+tags:
+  - project-x
+  - decisions
+created: 2026-07-07T09:30:00Z
+updated: 2026-07-07T14:10:00Z
+---
+
+# Heading
+
+Body text with a [[wikilink]] and a diagram:
+
+```mermaid
+graph LR
+  A --> B
+```
+````
+
+- **Frontmatter is optional on read.** A `.md` file with no frontmatter is a valid note: title falls back to the filename, tags to empty, timestamps are seeded on first write. This is what lets an arbitrary Markdown folder open as a vault.
+- **Unknown frontmatter keys are preserved verbatim** on read/write, exactly as unknown `meta` keys are in JSON — so an owner's or another tool's keys (Obsidian aliases, dataview fields) survive editing.
+- **The body is the document.** It is parsed to blocks on read and re-rendered on write via the headless converter ([ADR 0003](../adr/0003-headless-markdown-conversion-server-util.md)) — the boundary loss ADR 0001 confines to import/export is, in a Markdown vault, accepted on every save. That is the trade, and it is why the capability matrix above exists.
+- **Hard-wrapped prose is reflowed on read.** Most Markdown (and most agent output) wraps at 80–100
+  columns; CommonMark says a single newline is a space, but BlockNote's parser keeps it — as a visible
+  break inside a paragraph, and as a *nested child block* inside a list item. Core reflows the source
+  first (`unwrapHardBreaks`), leaving fenced code, tables, headings, quotes, list structure, and
+  explicit hard breaks (two trailing spaces or a backslash) alone. Consequence: saving a hard-wrapped
+  note rewrites its paragraphs as single long lines — part of the normalization the format accepts.
+- **Title never comes from an H1.** Filename (or frontmatter `title`) is the title, same rule as JSON; a leading heading stays body content.
+- **No deterministic-byte guarantee.** The file is normalized to the converter's output on save; expect a one-time reformatting diff the first time the app writes an externally authored note.
+- Database row values live under a frontmatter `properties` map, keyed by property id — the frontmatter equivalent of `meta.properties` (see Databases).
+
 ## Markdown import/export
 
-Markdown remains a first-class *interchange* format at every surface, just not the resting format:
+Markdown is a first-class *interchange* format at every surface, independent of whether it is also the vault's resting format:
 
 - **Write:** MCP/CLI/core accept note content as Markdown **or** BlockNote block JSON, caller's choice. Markdown is converted on write via BlockNote's parser (`tryParseMarkdownToBlocks`); unrecognised syntax degrades to plain text, never an error. Conversion runs **headless in core** via `@blocknote/server-util` so the CLI/MCP work with the app closed — mechanism and dependency rationale in [ADR 0003](../adr/0003-headless-markdown-conversion-server-util.md).
-- **Read/export:** any note — or the whole vault — can be exported to Markdown on demand (`blocksToMarkdownLossy`). Export is a *view*: lossy by BlockNote's definition, acceptable because the JSON file remains the source of truth. Whole-vault export is the longevity guarantee (vault usable with the app gone) and is a tested, supported operation, not a nicety.
+- **Read/export:** any note — or the whole vault — can be exported to Markdown on demand (`blocksToMarkdownLossy`). For a JSON note, export is a *view*: lossy by BlockNote's definition, acceptable because the JSON file remains the source of truth. For a `.md` note the exported body is its own content, so export is effectively a copy. Whole-vault export is the longevity guarantee (vault usable with the app gone) and is a tested, supported operation, not a nicety.
+- **Format conversion** (E12 ✓, `convertNote` / `convertVault`) is distinct from export: it replaces a note's file with the other format in place (`brain convert`, or the desktop action), moving the original to trash and never overwriting a target. Both directions are supported, and the fidelity consequence is stated before it runs.
 - Owned by [agent-integration](../guides/agent-integration.md): which MCP tools/CLI subcommands expose these formats.
 
 ## Diagrams
@@ -83,7 +179,7 @@ CSV/XLSX files can be imported straight into a database: columns come from the h
 
 Notes reference each other with `[[target]]` / `[[target|alias]]` written as **plain text inside the note document** — no special block or metadata ([ADR 0010](../adr/0010-wikilinks-plain-text-with-nondestructive-rendering.md)). Because a link is ordinary text, agents write it with zero schema knowledge, it survives Markdown export unchanged, and opening/editing a note never rewrites it (the app renders links via a non-destructive editor decoration, so the bytes on disk don't change).
 
-- **Resolution (one rule, every surface):** `target` resolves to an exact vault path first (`People/Robert Kohler` → `People/Robert Kohler.note.json`, case-insensitive fallback), then to a note with a unique matching filename or title (so bare `[[Robert Kohler]]` also works). Ambiguous bare names don't resolve; the full path always does.
+- **Resolution (one rule, every surface):** `target` resolves to an exact vault path first (`People/Robert Kohler` → `People/Robert Kohler.note.json`, or `.md` in a Markdown vault — each known note extension is tried, with a case-insensitive fallback), then to a note with a unique matching filename or title (so bare `[[Robert Kohler]]` also works). Ambiguous bare names don't resolve; the full path always does. Format is irrelevant to resolution: a `.md` note and a `.note.json` note link to each other identically.
 - **Backlinks and graph edges are derived, never stored** — computed by reading the notes (`collectVaultLinks`), so they rebuild from the files like every other derived view. A resolved link becomes a `link` edge in the knowledge graph (stronger than tag/semantic similarity).
 - Owned by core `wikilinks.ts` (pure `parseWikilinks` / `resolveWikilink`) + `links.ts` (vault-wide scan). `[[Note#Heading]]` parses today but only the note resolves; sub-note anchors are future work.
 
@@ -103,11 +199,17 @@ A **database** is a folder that also contains a `database.json` descriptor; each
 Projects/                     # a database folder
   database.json               # schema: property definitions + saved views
   acme-migration.note.json    # a row (a normal note)
-  billing-rework.note.json    # a row
+  billing-rework.md           # a row in a Markdown vault — properties in frontmatter
 ```
 
 - **Schema (`database.json`)** — documented, deterministically serialized JSON: an array of **property definitions** `{ id, name, type, options? }` (`type` ∈ `text | number | select | multiSelect | date | checkbox | url`; stable `id` so renaming a property never rewrites rows) plus saved **views** `{ name, type: "table" | "board", … }`. Views are presentation, not data.
-- **Row values live in note metadata** — a row's typed values sit under `meta.properties` keyed by property id, alongside the v1 `meta` keys; the note body is the row's page content. Because a row *is* a note, the editor, hybrid search, Markdown export, watcher, and every agent/CLI/MCP tool operate on rows unchanged.
+- **Row values live in note metadata** — a row's typed values sit under `meta.properties` keyed by property id, alongside the v1 `meta` keys; the note body is the row's page content. In a Markdown-format row this is the frontmatter `properties` map (same keys, YAML-typed) — a database folder works the same in either format. Because a row *is* a note, the editor, hybrid search, Markdown export, watcher, and every agent/CLI/MCP tool operate on rows unchanged.
+- **Derived views read notes cheaply.** Indexing and the vault-wide link scan need only title, tags,
+  and plain text, so they use the format registry's `readText` — for a Markdown note that is YAML +
+  a regex strip, never a Markdown→blocks conversion. Both paths read *every* note in the vault (the
+  link scan runs on each note open, for backlinks), so this is a correctness-of-experience property,
+  not a micro-optimisation: doing it the expensive way blocked the Electron main process for seconds
+  on a large vault. Guarded by a perf test.
 - **Values are not authoritative in the index** — the derived index *caches* `meta.properties` so table/board views render fast, but the files remain the source of truth (rebuildable).
 - **Markdown export** renders a row's properties as a small header block above its body, so exported rows stay readable with the app gone.
 - Relations (row-to-row links) and rollups are deferred; they share the link graph explored by the search graph (§ below) and need their own design.

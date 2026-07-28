@@ -1,9 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ORDER_FILE } from './paths.js';
 import { createFixtureVault, type FixtureVault } from './test-support/fixture-vault.js';
-import { listTree } from './tree.js';
+import { collectNotePaths, listTree } from './tree.js';
 import { createFolder, createNote, openVault, setFolderOrder } from './vault.js';
 
 describe('listTree', () => {
@@ -98,5 +98,56 @@ describe('manual folder ordering (ADR 0005)', () => {
     await setFolderOrder(vault, '', ['Projects', 'Journal']);
     const tree = await listTree(fixture.root);
     expect(tree.map((n) => n.name)).toEqual(['Projects', 'Journal']); // reverse of default alpha
+  });
+});
+
+/**
+ * Non-content directories are skipped at any depth. This became load-bearing once `.md` was a note
+ * extension (ADR 0013): a folder of Markdown is often a project folder, where `node_modules` alone
+ * holds thousands of `.md` files — listing them as notes is what locked the app up.
+ */
+describe('listTree ignores non-content directories', () => {
+  let fixture: FixtureVault;
+
+  beforeEach(async () => {
+    fixture = await createFixtureVault();
+  });
+  afterEach(async () => {
+    await fixture.cleanup();
+  });
+
+  async function seedIgnorable(): Promise<void> {
+    for (const dir of ['node_modules/pkg', '.git/objects', '.obsidian', 'vendor/lib', 'Real']) {
+      await mkdir(join(fixture.root, dir), { recursive: true });
+      await writeFile(join(fixture.root, dir, 'README.md'), '# Readme\n', 'utf8');
+    }
+    // …and one nested deep inside a package, since dependency trees nest.
+    await mkdir(join(fixture.root, 'node_modules/pkg/node_modules/inner'), { recursive: true });
+    await writeFile(
+      join(fixture.root, 'node_modules/pkg/node_modules/inner/CHANGELOG.md'),
+      '# Changes\n',
+      'utf8',
+    );
+  }
+
+  it('skips node_modules, dot-directories, and vendor at any depth', async () => {
+    await seedIgnorable();
+    const paths = collectNotePaths(await listTree(fixture.root));
+    expect(paths.filter((p) => p.includes('node_modules'))).toEqual([]);
+    expect(paths.filter((p) => p.includes('.git'))).toEqual([]);
+    expect(paths.filter((p) => p.includes('.obsidian'))).toEqual([]);
+    expect(paths.filter((p) => p.includes('vendor'))).toEqual([]);
+    // A real folder with the same filename is still a note.
+    expect(paths).toContain('Real/README.md');
+  });
+
+  it('does not list ignored directories as folders either', async () => {
+    await seedIgnorable();
+    const names = (await listTree(fixture.root)).map((n) => n.name);
+    expect(names).not.toContain('node_modules');
+    expect(names).not.toContain('.git');
+    expect(names).not.toContain('.obsidian');
+    expect(names).not.toContain('vendor');
+    expect(names).toContain('Real');
   });
 });

@@ -38,6 +38,7 @@ The dependency direction is one-way: `apps/desktop`, `packages/cli`, `packages/m
 | Concern | Home |
 |---------|------|
 | Note read/write, envelope/metadata, tree, move/trash | `packages/core` (vault module) |
+| Note **format** dispatch — extension → parse/serialize registry, JSON envelope, Markdown + frontmatter, conversion ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)) | `packages/core` (`note-format.ts` registry, `envelope.ts`, `markdown-note.ts`, `frontmatter.ts`, `convert.ts`) — nothing above core branches on format |
 | Markdown ↔ block conversion (import/export, [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md)) | `packages/core` — shells and agents call it, never convert themselves |
 | Index, chunking, embeddings, hybrid search, knowledge graph | `packages/core` (`search.ts`, `graph.ts`) |
 | Databases: schema, rows as notes, `meta.properties`, views ([ADR 0004](../adr/0004-databases-as-folders-of-notes-with-schema.md)) | `packages/core` (`database.ts`) |

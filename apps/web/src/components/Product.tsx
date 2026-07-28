@@ -12,11 +12,17 @@ export function Product() {
             Yours on disk
           </p>
           <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-            Create a vault. Point an agent at it.
+            Create a vault, or open the one you have.
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted">
             One folder on your machine. No account. No cloud memory layer. The desktop app is for
             browsing and writing; MCP and CLI are for agents. Same files either way.
+          </p>
+          <p className="mt-3 text-base leading-relaxed text-muted">
+            Already keep notes in Markdown? Open that folder and edit it in place — your{' '}
+            <code className="rounded bg-surface px-1 py-0.5 text-[0.9em]">.md</code> files stay{' '}
+            <code className="rounded bg-surface px-1 py-0.5 text-[0.9em]">.md</code> files. No
+            import, no conversion, no second copy.
           </p>
           <ul className="mt-6 space-y-3 text-sm text-muted">
             <li className="flex gap-3">
@@ -24,7 +30,7 @@ export function Product() {
                 className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
                 aria-hidden="true"
               />
-              Install from GitHub Releases (macOS, Windows, Linux)
+              Choose Markdown or rich JSON for new notes — convert either way, any time
             </li>
             <li className="flex gap-3">
               <span
@@ -38,7 +44,7 @@ export function Product() {
                 className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
                 aria-hidden="true"
               />
-              Uninstall the app and the notes remain
+              Install from GitHub Releases (macOS, Windows, Linux); uninstall and the notes remain
             </li>
           </ul>
         </div>

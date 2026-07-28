@@ -6,7 +6,7 @@
 
 ## Filesystem surface (shipped)
 
-The most direct way an agent works with a vault is its files. Every vault carries an app-maintained **`AGENTS.md`** at the root — the contract an agent needs to read/search/create/update notes safely: the `.note.json` envelope, folder/tag conventions, the reserved `.brain/`, `.order.json`, atomic/no-clobber writes, and a pointer to the owner's `RULES.md`. The app writes it on vault open and version-refreshes it as features land, **without clobbering owner edits** (marker + body hash). See [data-model § Rules](../architecture/data-model.md).
+The most direct way an agent works with a vault is its files. Every vault carries an app-maintained **`AGENTS.md`** at the root — the contract an agent needs to read/search/create/update notes safely: **the note format this vault uses** (the `.note.json` envelope, or Markdown + frontmatter — see below), folder/tag conventions, the reserved `.brain/`, `.order.json`, atomic/no-clobber writes, and a pointer to the owner's `RULES.md`. The app writes it on vault open and version-refreshes it as features land, **without clobbering owner edits** (marker + body hash). See [data-model § Rules](../architecture/data-model.md).
 
 For agents not yet looking at a vault, the same contract installs as a **global Claude Code skill** (`second-brain-vault`) from **Settings → Agent access** — written to `~/.claude/skills/`, with update (version-aware) and remove. One body feeds both, so the in-vault guide and the skill never drift.
 
@@ -53,6 +53,12 @@ claude mcp add second-brain -- node packages/mcp/dist/index.js --vault /path/to/
 
 **Multi-hop recall:** after `search` finds a seed, call `recall` (or `brain recall`) to walk connected notes up to N hops. Trails prefer shortest paths; edge kinds are `link` (wikilink), `tag`, `semantic`, or `both`. Pass `kinds: "link,tag"` when you want intentional structure without similarity noise. Same core as the desktop “Related” panel ([E11](../product/epics/E11-multi-hop-recall.md)).
 
-**Content formats:** write tools accept Markdown (converted by core — no schema knowledge needed); reads return Markdown; the on-disk canonical format stays BlockNote JSON ([ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md)).
+**Content formats:** write tools accept Markdown (converted by core — no schema knowledge needed); reads return Markdown. This is true regardless of how the vault stores notes, so an agent never needs to branch on format.
+
+**Note formats on disk** ([E12](../product/epics/E12-markdown-vaults.md) ✓): a vault may be **JSON-powered** (`.note.json` envelopes, [ADR 0001](../adr/0001-blocknote-json-canonical-note-format.md)) or **Markdown-powered** (`.md` with YAML frontmatter), and a single vault may contain both — format follows each file's extension ([ADR 0013](../adr/0013-per-file-note-format-markdown-vaults.md)). What this means for an agent:
+
+- Through MCP/CLI, nothing changes: create/read/update take and return Markdown either way, and new notes get the vault's default format automatically.
+- Working the **filesystem directly**, check the extension: read `.md` as frontmatter + body, `.note.json` as the envelope. Prefer the vault's existing format when creating files (the in-vault `AGENTS.md` states it, and `.brain/vault.json` → `defaultNoteFormat` is authoritative).
+- Metadata lives in the same keys in both (`title`, `tags`, `created`, `updated`, `properties`) — frontmatter in Markdown notes, `meta` in JSON notes. Unknown keys are preserved in both.
 
 **Concurrency (operator note):** headless `update_note` replaces the note body directly — it does **not** use the editor's compare-and-swap guard (an agent has no `baseHash` to compare). Writes are still atomic (no torn files, [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)), but if the desktop app and an agent edit the *same note* at the same instant, the later write wins for that note (the app side surfaces this via its live watcher + conflict banner; the agent side does not). In practice agents and the human rarely edit the identical note simultaneously; if you script bulk agent edits while actively editing in the app, expect last-writer-wins per note. Read-modify-write on the freshest content to minimise the window.

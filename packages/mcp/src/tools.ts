@@ -7,6 +7,7 @@
  */
 import {
   createNote,
+  defaultNoteExtension,
   embeddingAdapterFromEnv,
   exportNoteToMarkdown,
   getTags,
@@ -16,6 +17,7 @@ import {
   listTree,
   markdownToBlocks,
   moveNote,
+  noteExtensionOf,
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
@@ -43,7 +45,21 @@ export interface VaultTool {
   handler: (vault: Vault, args: Record<string, unknown>) => Promise<string>;
 }
 
-const path = z.string().describe('Vault-relative note path ending in .note.json');
+const path = z
+  .string()
+  .describe(
+    'Vault-relative note path. Include the note extension (.note.json or .md) when you know it; ' +
+      'a path with no extension gets this vault’s own format.',
+  );
+
+/**
+ * Resolve a caller-supplied note path: a bare path (no note extension) gets the vault's default
+ * format, so an agent never has to know or ask which format this vault uses (ADR 0013).
+ */
+function notePathIn(vault: Vault, raw: unknown): string {
+  const given = String(raw);
+  return noteExtensionOf(given) ? given : `${given}${defaultNoteExtension(vault)}`;
+}
 
 /** Strip the FTS highlight markers — MCP clients want clean text. */
 function cleanSnippet(s: string): string {
@@ -158,7 +174,7 @@ export const VAULT_TOOLS: VaultTool[] = [
       tags: z.array(z.string()).optional(),
     },
     handler: async (vault, args) => {
-      const relPath = String(args.path);
+      const relPath = notePathIn(vault, args.path);
       const title = typeof args.title === 'string' ? args.title : undefined;
       const tags = Array.isArray(args.tags) ? args.tags.map(String) : undefined;
       if (typeof args.content === 'string' && args.content.trim()) {

@@ -1,6 +1,7 @@
 /**
  * Folder/note tree listing. Walks the vault directory, surfacing folders and note files while
- * ignoring the reserved {@link BRAIN_DIR} and any non-note files (e.g. RULES.md). Paths are
+ * ignoring non-content directories ({@link isIgnoredDirName} — our `.brain`, dot-dirs like `.git`
+ * and `.obsidian`, and dependency folders like `node_modules`) and non-note files (e.g. RULES.md). Paths are
  * vault-relative and POSIX-separated so they are stable across platforms and usable as keys.
  *
  * Within each folder, children follow the folder's manual order ({@link ORDER_FILE}) when present;
@@ -9,16 +10,26 @@
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BRAIN_DIR, entryName, NOTE_EXTENSION, noteDisplayName, ORDER_FILE } from './paths.js';
+import {
+  entryName,
+  isIgnoredDirName,
+  isNoteFile,
+  type NoteFormatId,
+  noteDisplayName,
+  noteFormatOf,
+  ORDER_FILE,
+} from './paths.js';
 
 export type TreeNodeType = 'folder' | 'note';
 
 export interface TreeNode {
-  /** Folder name, or a note's filename without the {@link NOTE_EXTENSION}. */
+  /** Folder name, or a note's filename without its note extension. */
   name: string;
   /** Vault-relative POSIX path: the directory for a folder, the file for a note. */
   path: string;
   type: TreeNodeType;
+  /** Present on notes only: which on-disk format this note uses (ADR 0013). */
+  format?: NoteFormatId;
   /** Present on folders only; ordered per {@link ORDER_FILE}, else folders-first then alphabetical. */
   children?: TreeNode[];
 }
@@ -65,15 +76,24 @@ async function listDir(absDir: string, relDir: string): Promise<TreeNode[]> {
   for (const entry of entries) {
     const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (relDir === '' && entry.name === BRAIN_DIR) continue; // reserved internals
+      // Skip our internals, VCS/tool dot-dirs, and dependency folders at *any* depth — a Markdown
+      // vault is often a project folder, and `node_modules` alone holds thousands of `.md` files.
+      if (isIgnoredDirName(entry.name)) continue;
       folders.push({
         name: entry.name,
         path: relPath,
         type: 'folder',
         children: await listDir(join(absDir, entry.name), relPath),
       });
-    } else if (entry.isFile() && entry.name.endsWith(NOTE_EXTENSION)) {
-      notes.push({ name: noteDisplayName(entry.name), path: relPath, type: 'note' });
+    } else if (entry.isFile() && isNoteFile(relPath)) {
+      // Format comes from the file's own extension; a vault may hold both (ADR 0013).
+      const format = noteFormatOf(entry.name);
+      notes.push({
+        name: noteDisplayName(entry.name),
+        path: relPath,
+        type: 'note',
+        ...(format ? { format } : {}),
+      });
     }
   }
 

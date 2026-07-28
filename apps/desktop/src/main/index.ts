@@ -10,10 +10,12 @@ import {
   analyzeSpreadsheet,
   buildGraph,
   collectVaultLinks,
+  convertVault,
   createDatabase,
   createFolderWithUniqueName,
   createNote,
   createNoteWithUniqueName,
+  defaultNoteExtension,
   type EdgeKind,
   getBacklinks,
   hashNote,
@@ -21,6 +23,7 @@ import {
   importSpreadsheetAsDatabase,
   indexPath,
   initVault,
+  isNoteFile,
   isSpreadsheet,
   isVault,
   listDatabases,
@@ -28,8 +31,9 @@ import {
   listTree,
   moveFolder,
   moveNote,
-  NOTE_EXTENSION,
   NoteConflictError,
+  type NoteFormatId,
+  noteExtensionOf,
   openSearchIndex,
   openVault,
   type PropertyType,
@@ -44,6 +48,7 @@ import {
   resolveWikilink,
   restoreFromTrash,
   type SearchIndex,
+  setDefaultNoteFormat,
   setFolderOrder,
   setNoteTitle,
   setRowProperty,
@@ -60,6 +65,7 @@ import {
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme } from 'electron';
 import {
   type Appearance,
+  type ConvertVaultOutcome,
   type IndexStats,
   type IndexStatus,
   IPC,
@@ -129,7 +135,7 @@ function vaultName(vaultPath: string): string {
 }
 
 function infoOf(vault: Vault): VaultInfo {
-  return { name: vaultName(vault.root), root: vault.root };
+  return { name: vaultName(vault.root), root: vault.root, defaultFormat: vault.defaultFormat };
 }
 
 /**
@@ -149,9 +155,12 @@ function suggestedNewVaultPath(): string {
 }
 
 /** Open (creating/marking as needed) a vault, (re)start its watcher, and remember it. */
-async function activateVault(vaultPath: string): Promise<VaultInfo> {
-  await initVault(vaultPath);
-  const vault = openVault(vaultPath);
+async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<VaultInfo> {
+  // initVault records the format for a *new* vault (and detects it for a folder we didn't create,
+  // so an existing .md folder opens as a Markdown vault — ADR 0013); it never changes an existing
+  // vault's recorded default. It also gitignores .brain/ when the folder is a git repo.
+  const marker = await initVault(vaultPath, format ? { defaultFormat: format } : {});
+  const vault = openVault(vaultPath, { defaultFormat: marker.defaultNoteFormat });
   currentVault = vault;
   if (watcher) {
     await watcher.close();
@@ -172,7 +181,7 @@ async function activateVault(vaultPath: string): Promise<VaultInfo> {
     // Bind reindex to the index opened for *this* vault (captured), not the module-level handle: a
     // vault switch reassigns `searchIndex`, and an in-flight callback must never write this vault's
     // note into a different vault's index. The old index is closed on switch → its writes no-op.
-    if (change.path.endsWith(NOTE_EXTENSION)) {
+    if (isNoteFile(change.path)) {
       if (change.type === 'unlink') {
         index.remove(change.path);
       } else {
@@ -249,8 +258,8 @@ function registerHandlers(): void {
     return saved;
   });
 
-  ipcMain.handle(IPC.createVault, async (): Promise<VaultInfo> => {
-    const info = await activateVault(suggestedNewVaultPath());
+  ipcMain.handle(IPC.createVault, async (_event, format?: NoteFormatId): Promise<VaultInfo> => {
+    const info = await activateVault(suggestedNewVaultPath(), format);
     await seedStarterVault(requireVault());
     return info;
   });
@@ -269,6 +278,37 @@ function registerHandlers(): void {
     if (!(await isVault(path))) return null;
     return activateVault(path);
   });
+
+  // Note format (ADR 0013). Changing the default only affects notes created *after* it; converting
+  // rewrites existing files (originals to trash) and moves the default with them.
+  ipcMain.handle(IPC.setDefaultFormat, async (_event, format: NoteFormatId): Promise<VaultInfo> => {
+    const vault = requireVault();
+    await setDefaultNoteFormat(vault.root, format, vault.now);
+    return activateVault(vault.root);
+  });
+
+  ipcMain.handle(
+    IPC.convertVault,
+    async (_event, format: NoteFormatId): Promise<ConvertVaultOutcome> => {
+      const vault = requireVault();
+      const result = await convertVault(vault, format, (status) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          win.webContents.send(IPC.convertStatus, status);
+        }
+      });
+      // Every note's path changed, so reopen: fresh watcher, and the index rebuilt from the new
+      // files (the old paths are gone). activateVault also refreshes AGENTS.md for the new format.
+      const info = await activateVault(vault.root);
+      // Every note's path changed, so the index is rebuilt rather than synced.
+      await embeddings.rebuild(requireVault());
+      return {
+        converted: result.converted.length,
+        skipped: result.skipped.length,
+        failed: result.failed,
+        info,
+      };
+    },
+  );
 
   ipcMain.handle(IPC.appearance, (): Appearance => currentAppearance());
 
@@ -340,13 +380,14 @@ function registerHandlers(): void {
     (searchIndex ? searchIndex.graphNotes() : []).map((n) => ({ path: n.path, title: n.title })),
   );
   ipcMain.handle(IPC.createNoteFromLink, async (_event, target: string) => {
-    const clean = target
-      .trim()
-      .replace(/^\.?\//, '')
-      .replace(new RegExp(`${NOTE_EXTENSION}$`), '');
-    const relPath = `${clean}${NOTE_EXTENSION}`;
+    const vault = requireVault();
+    const trimmed = target.trim().replace(/^\.?\//, '');
+    const ext = noteExtensionOf(trimmed);
+    const clean = ext ? trimmed.slice(0, -ext.length) : trimmed;
+    // A link never names a format, so the note the app creates for it takes the vault's own.
+    const relPath = `${clean}${ext ?? defaultNoteExtension(vault)}`;
     const title = clean.split('/').pop() ?? clean;
-    await createNote(requireVault(), relPath, { title });
+    await createNote(vault, relPath, { title });
     return relPath;
   });
   ipcMain.handle(

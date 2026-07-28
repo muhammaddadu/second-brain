@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { propertiesToMarkdownHeader, readDatabase } from './database.js';
 import type { NoteEnvelope } from './envelope.js';
 import { blocksToMarkdown, markdownToBlocks } from './markdown.js';
-import { NOTE_EXTENSION } from './paths.js';
+import { noteExtensionOf } from './paths.js';
 import { collectNotePaths, listTree } from './tree.js';
 import { type CreateNoteInput, createNote, readNote, type Vault } from './vault.js';
 
@@ -40,15 +40,17 @@ export async function exportNoteToMarkdown(vault: Vault, relPath: string): Promi
 
 /**
  * Export the whole vault to Markdown files under `destDir`, mirroring the folder structure
- * (`Foo/bar.note.json` → `destDir/Foo/bar.md`). Returns the written relative paths. This is a
- * tested, first-class operation, not a nicety (PRD §4.4, §6).
+ * (`Foo/bar.note.json` → `destDir/Foo/bar.md`; a note that is already Markdown keeps its name).
+ * Returns the written relative paths. This is a tested, first-class operation, not a nicety
+ * (PRD §4.4, §6).
  */
 export async function exportVaultToMarkdown(vault: Vault, destDir: string): Promise<string[]> {
   const notePaths = collectNotePaths(await listTree(vault.root));
   const written: string[] = [];
   for (const notePath of notePaths) {
     const markdown = await exportNoteToMarkdown(vault, notePath);
-    const mdRelPath = `${notePath.slice(0, -NOTE_EXTENSION.length)}.md`;
+    const ext = noteExtensionOf(notePath);
+    const mdRelPath = `${ext ? notePath.slice(0, -ext.length) : notePath}.md`;
     const abs = join(destDir, mdRelPath);
     await mkdir(dirname(abs), { recursive: true });
     await writeFile(abs, markdown, 'utf8');
