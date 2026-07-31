@@ -87,6 +87,19 @@ export {
   type GraphOptions,
 } from './graph.js';
 export {
+  HOOK_CLIENTS,
+  HOOK_EVENT_KINDS,
+  type HookClient,
+  type HookEvent,
+  type HookEventKind,
+  type HookOutcome,
+  NO_OUTCOME,
+  parseHookPayload,
+  parseHookStdin,
+  renderHookResponse,
+  supportsInjection,
+} from './hooks.js';
+export {
   exportNoteToMarkdown,
   exportVaultToMarkdown,
   importMarkdownAsNote,

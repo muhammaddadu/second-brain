@@ -51,6 +51,10 @@ function pushUnique(into: string[], value: string | undefined): void {
 /**
  * Pull the text out of a content field that may be a plain string or an array of typed parts —
  * the one shape difference that actually varies across clients.
+ *
+ * Only `text` parts count. Real transcripts also carry `thinking`, `tool_use`, `tool_result`, and
+ * `image` parts; treating any of those as owner text would put the model's own reasoning into the
+ * record of what the owner asked for.
  */
 function contentText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -96,6 +100,11 @@ function collectToolUse(input: unknown, skeleton: SessionSkeleton): void {
 /** Walk one parsed transcript entry, whatever nesting the client used. */
 function collectEntry(entry: unknown, skeleton: SessionSkeleton): void {
   if (!isRecord(entry)) return;
+
+  // Subagent turns are interleaved into the same transcript, flagged `isSidechain`. The "user" turn
+  // of a sidechain is the *orchestrator's* prompt to a subagent, not something the owner typed, so
+  // counting it would both misreport what the owner asked for and inflate the salience gate.
+  if (entry.isSidechain === true) return;
 
   // A user turn: either `{type:'user', message:{content}}` or a flat `{role:'user', content}`.
   const message = isRecord(entry.message) ? entry.message : entry;

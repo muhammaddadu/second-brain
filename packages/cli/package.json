@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "bin": {
-    "brain": "./dist/cli.js"
+    "brain": "./dist/cli.js",
+    "brain-hook": "./dist/hook.js"
   },
   "main": "./dist/cli.js",
   "files": [

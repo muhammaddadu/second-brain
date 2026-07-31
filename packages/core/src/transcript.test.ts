@@ -101,6 +101,86 @@ describe('sessionSkeleton', () => {
   });
 });
 
+describe('sessionSkeleton — shapes found in real transcripts', () => {
+  it('ignores sidechain (subagent) entries, whose "user" turn is not the owner speaking', () => {
+    // Real sessions interleave subagent turns into the same file with isSidechain: true. Counting
+    // them would report an orchestrator's prompt to a subagent as something the owner asked for.
+    const withSidechain = [
+      JSON.stringify({
+        type: 'user',
+        isSidechain: false,
+        message: { role: 'user', content: 'owner ask' },
+      }),
+      JSON.stringify({
+        type: 'user',
+        isSidechain: true,
+        message: { role: 'user', content: 'Search the codebase for X and report back' },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        isSidechain: true,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', input: { file_path: 'sub.ts' } }],
+        },
+      }),
+    ].join('\n');
+    const skeleton = sessionSkeleton(withSidechain);
+    expect(skeleton.prompts).toEqual(['owner ask']);
+    expect(skeleton.files).toEqual([]);
+  });
+
+  it('ignores thinking parts — the model reasoning is not the owner asking', () => {
+    const thinking = JSON.stringify({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'thinking', thinking: 'internal' },
+          { type: 'text', text: 'real ask' },
+        ],
+      },
+    });
+    expect(sessionSkeleton(thinking).prompts).toEqual(['real ask']);
+  });
+
+  it('ignores the many non-message entry types a real transcript carries', () => {
+    // Observed in real files: last-prompt, ai-title, attachment, mode, permission-mode,
+    // file-history-snapshot, queue-operation, system, pr-link. None are turns.
+    const noise = [
+      'last-prompt',
+      'ai-title',
+      'attachment',
+      'mode',
+      'permission-mode',
+      'file-history-snapshot',
+      'queue-operation',
+      'system',
+      'pr-link',
+    ]
+      .map((type) => JSON.stringify({ type, content: 'should not be read as a prompt' }))
+      .join('\n');
+    expect(sessionSkeleton(noise)).toEqual({ prompts: [], files: [], commands: [] });
+  });
+
+  it('reads an edit tool call, whose input carries file_path alongside old/new strings', () => {
+    const edit = JSON.stringify({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            name: 'Edit',
+            input: { file_path: 'a.ts', old_string: 'x', new_string: 'y', replace_all: false },
+          },
+        ],
+      },
+    });
+    expect(sessionSkeleton(edit).files).toEqual(['a.ts']);
+  });
+});
+
 describe('isWorthCapturing', () => {
   it('is true when the owner directed work that touched something', () => {
     expect(isWorthCapturing(sessionSkeleton(CLAUDE_CODE_JSONL))).toBe(true);

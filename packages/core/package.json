@@ -17,6 +17,22 @@
     "./wikilinks": {
       "types": "./dist/wikilinks.d.ts",
       "default": "./dist/wikilinks.js"
+    },
+    "./hooks": {
+      "types": "./dist/hooks.d.ts",
+      "default": "./dist/hooks.js"
+    },
+    "./ambient": {
+      "types": "./dist/ambient.d.ts",
+      "default": "./dist/ambient.js"
+    },
+    "./transcript": {
+      "types": "./dist/transcript.d.ts",
+      "default": "./dist/transcript.js"
+    },
+    "./ambient-runtime": {
+      "types": "./dist/ambient-runtime.d.ts",
+      "default": "./dist/ambient-runtime.js"
     }
   },
   "files": [

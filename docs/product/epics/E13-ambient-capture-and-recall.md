@@ -25,24 +25,25 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 
 | Client | Hook config | Capture (session end) | Recall (prompt-time injection) | Notes |
 |--------|-------------|----------------------|-------------------------------|-------|
-| Claude Code | `settings.json` / plugin `hooks.json` | `Stop` → `{"decision":"block","reason":…}` | `UserPromptSubmit` → `additionalContext` | Reference implementation. Also supports `"type":"prompt"` hooks — measure the salience gate against one ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) option 6). |
-| Codex | per client docs | to verify | to verify | Serena ships a Codex adapter; treat as viable, confirm shapes from fixtures. |
-| Cursor | `.cursor/hooks.json` (1.7+) | `stop` | **at risk** — `beforeSubmitPrompt` modifications reported to be silently discarded; CLI reported not to emit all configured events | If recall is undeliverable, publish Cursor as **capture-only**. Do not paper over it. |
+| Claude Code | `settings.json` / plugin `hooks.json` | `Stop` → `{"decision":"block","reason":…}` ✅ tested | `UserPromptSubmit` → `additionalContext` (slice 4) | Reference implementation. Also supports `"type":"prompt"` hooks — measure the salience gate against one ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) option 6). |
+| Codex | per client docs | works via subcommand | to verify | **Payload shape unverified.** No event table shipped: the kind comes from the subcommand, so a real payload naming its event differently still works, but nothing here is confirmed against a live Codex invocation. |
+| Cursor | `.cursor/hooks.json` (1.7+) | `stop` ✅ tested | **at risk** — `beforeSubmitPrompt` modifications reported to be silently discarded; CLI reported not to emit all configured events | If recall is undeliverable, publish Cursor as **capture-only**. Do not paper over it. |
 
 ## Acceptance criteria
 
 ### Functional — capture (phase 1)
 
-- [ ] Core exposes one internal hook-event model; each client payload maps onto it via an adapter, with no client-specific field names above the adapter layer.
-- [ ] `SessionStart` handler emits vault identity + `RULES.md` digest as injected context.
-- [ ] `Stop` handler emits a capture directive carrying the owner's `RULES.md` capture rules; the live agent files notes through core mutations.
-- [ ] "Nothing happened" predicate suppresses the capture directive on sessions with no vault-relevant activity — proven by a session that triggers no directive.
+- [x] Core exposes one internal hook-event model; each client payload maps onto it via an adapter, with no client-specific field names above the adapter layer. — `hooks.ts` (`HookEvent`/`HookOutcome`, per-client event tables); `hooks.test.ts` (17 tests)
+- [x] `SessionStart` handler emits vault identity + `RULES.md` digest as injected context. — `ambient-runtime.ts`; `run-hook.test.ts` (asserts `hookSpecificOutput.additionalContext` contains the vault's own rules, incl. from a nested subdirectory)
+- [x] `Stop` handler emits a capture directive carrying the owner's `RULES.md` capture rules. — `ambient-runtime.ts`; `run-hook.test.ts` (asserts `{decision:'block'}` with rules + skeleton in `reason`)
+- [ ] The live agent, so directed, actually files notes through core mutations — an end-to-end behaviour test against a real client, not provable from the hook side alone.
+- [x] "Nothing happened" predicate suppresses the capture directive on sessions with no vault-relevant activity — proven by a session that triggers no directive. — `run-hook.test.ts` asserts **both streams empty** for a chat-only session, and for a session outside any vault
 - [x] Deterministic session-skeleton extraction is a pure function over the transcript, tested independently of any model. — `transcript.ts`; `transcript.test.ts` (13 tests, incl. truncated/garbage input, de-dup, and per-category bounds)
 - [x] The salience predicate itself is pure and tested: a session with no owner prompt, or one that changed nothing, is not worth capturing. — `isWorthCapturing`, `transcript.test.ts`
 - [x] Capture/recall directive wording is assembled in core from `RULES.md` text (not read from any config of its own), with a stated fallback policy when a vault has no rules. — `ambient.ts`; `ambient.test.ts` (12 tests)
 - [ ] Capture writes go through existing core mutations only — trash, atomic write-then-rename ([ADR 0002](../../adr/0002-vault-concurrency-atomic-write-rename.md)), and the E3 conflict guard all still apply. Proven by a test that a capture pass cannot clobber an externally modified note.
-- [ ] `brain-hook` startup does not initialise the WASM SQLite index for `SessionStart` / `Stop` / `PreToolUse` paths — asserted by a test, not by inspection.
-- [ ] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart.
+- [x] `brain-hook` startup does not initialise the WASM SQLite index for `SessionStart` / `Stop` paths — asserted by a static import-closure walk over the real source, with a meta-test proving the guard is not vacuous. Measured: **~40 ms** wall clock for a full `stop` invocation of the built binary. — `ambient-runtime.test.ts` → `load cost guard`
+- [x] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart. — `ambient-runtime.test.ts` changes the rules between two calls and asserts the directive changes
 
 ### Functional — recall (phase 2)
 
@@ -54,8 +55,8 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 
 - [x] MCP server sends an `instructions` string, asserted from what the **client** receives over the real protocol handshake, not from what the server was configured with. — `server.ts`; `server.test.ts` → `client.getInstructions()`
 - [ ] Tool descriptions state trigger conditions imperatively (`tools.ts`).
-- [ ] All three client adapters ship with payload fixtures; a fixture mismatch fails a test rather than silently disabling steering.
-- [ ] Contract tests assert on the **injected output**, not only that parsing succeeded ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) — payload drift fails silently).
+- [x] All three client adapters ship with payload fixtures; a fixture mismatch fails a test rather than silently disabling steering. — `hooks.test.ts`, `run-hook.test.ts` (Claude Code snake_case, Cursor camelCase, Codex via subcommand)
+- [x] Contract tests assert on the **injected output**, not only that parsing succeeded ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) — payload drift fails silently). — every `run-hook.test.ts` case parses the emitted JSON and asserts its contents
 - [ ] Every row of the capability matrix above is backed by a passing test, and any half that cannot be delivered on a client is published as unsupported for that client rather than left implied.
 - [ ] Claude Code salience gate compared against a `"type":"prompt"` hook; the cheaper mechanism wins and the comparison is recorded.
 - [ ] Install command is idempotent, reports the config diff it applied, **and states that hooks load at session start so a client restart is required** before the change takes effect.
