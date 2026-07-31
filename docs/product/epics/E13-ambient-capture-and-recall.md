@@ -1,0 +1,74 @@
+# E13 — Ambient capture & recall
+
+> **This doc owns:** the acceptance state of hook-driven ambient capture and recall. **Index:** [epics](index.md). **Decision & rationale:** [ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md); **agent usage:** [agent-integration](../../guides/agent-integration.md). Graduated from [E10](E10-deeper-memory-semantics.md) theme 4.
+
+**Status:** Proposed · **Depends on:** E4 (search), E6 (MCP + `RULES.md`), E9 (wikilinks), E11 (recall) · **PRD:** [§3.9 Ambient operation](../prd.md#39-ambient-operation) (open questions: [§7.6](../prd.md#7-open-questions))
+
+## Goal
+
+The owner never says *use second-brain*. Agent-client hooks inject the vault's `RULES.md` as capture policy on the client's schedule, so the agent already in the session recalls relevant notes before answering and files what it learned before finishing — writing through core, directly into the owner's folder structure.
+
+Two halves, sequenced: **capture** (the stated pain) then **recall** (cheaper, and makes capture pay off).
+
+## Deliverables
+
+- **Core** — one client-agnostic hook-event model plus per-client payload adapters; `RULES.md` digest assembly; deterministic session-skeleton extraction (files touched, commands run) as the input the capture agent reasons over; a cheap "nothing happened" predicate. All pure functions with colocated tests.
+- **`brain-hook`** — a second lightweight entrypoint in [packages/cli](../../../packages/cli) alongside `brain`, with subcommands per hook event. Must answer session-state and `RULES.md` cases **without opening the SQLite index** ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) driver 6).
+- **Client adapters** — Claude Code, Codex, Cursor. Fixture-based contract tests per client, and a published capability matrix (below) rather than a single "supported" flag.
+- **MCP prompt layers** (the floor beneath hooks, works when hooks are absent) — an `instructions` string on the server in [server.ts](../../../packages/mcp/src/server.ts) and imperative, trigger-stating tool descriptions.
+- **Install path** — a command that writes the hook wiring into each client's config, and reports what it changed.
+- **Docs** — this epic; ADR 0014; agent-integration (ambient section + how `RULES.md` governs capture, including how to state what must *not* be captured); E10 theme 4 marked graduated.
+
+## Client capability matrix
+
+Support is per client **and per half**. Fill this in from tests, not from vendor docs — every row is a claim a contract test must prove.
+
+| Client | Hook config | Capture (session end) | Recall (prompt-time injection) | Notes |
+|--------|-------------|----------------------|-------------------------------|-------|
+| Claude Code | `settings.json` / plugin `hooks.json` | `Stop` → `{"decision":"block","reason":…}` | `UserPromptSubmit` → `additionalContext` | Reference implementation. Also supports `"type":"prompt"` hooks — measure the salience gate against one ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) option 6). |
+| Codex | per client docs | to verify | to verify | Serena ships a Codex adapter; treat as viable, confirm shapes from fixtures. |
+| Cursor | `.cursor/hooks.json` (1.7+) | `stop` | **at risk** — `beforeSubmitPrompt` modifications reported to be silently discarded; CLI reported not to emit all configured events | If recall is undeliverable, publish Cursor as **capture-only**. Do not paper over it. |
+
+## Acceptance criteria
+
+### Functional — capture (phase 1)
+
+- [ ] Core exposes one internal hook-event model; each client payload maps onto it via an adapter, with no client-specific field names above the adapter layer.
+- [ ] `SessionStart` handler emits vault identity + `RULES.md` digest as injected context.
+- [ ] `Stop` handler emits a capture directive carrying the owner's `RULES.md` capture rules; the live agent files notes through core mutations.
+- [ ] "Nothing happened" predicate suppresses the capture directive on sessions with no vault-relevant activity — proven by a session that triggers no directive.
+- [ ] Deterministic session-skeleton extraction is a pure function over the transcript, tested independently of any model.
+- [ ] Capture writes go through existing core mutations only — trash, atomic write-then-rename ([ADR 0002](../../adr/0002-vault-concurrency-atomic-write-rename.md)), and the E3 conflict guard all still apply. Proven by a test that a capture pass cannot clobber an externally modified note.
+- [ ] `brain-hook` startup does not initialise the WASM SQLite index for `SessionStart` / `Stop` / `PreToolUse` paths — asserted by a test, not by inspection.
+- [ ] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart.
+
+### Functional — recall (phase 2)
+
+- [ ] `UserPromptSubmit` handler runs hybrid search on the prompt text and injects matching notes as context.
+- [ ] Injection is budget-bounded (note count and character cap) and degrades to nothing rather than truncating mid-note.
+- [ ] Recall reuses E4 search and E11 recall in core — no second retrieval path.
+
+### Functional — prompt layers & clients
+
+- [ ] MCP server sends an `instructions` string; tool descriptions state trigger conditions imperatively.
+- [ ] All three client adapters ship with payload fixtures; a fixture mismatch fails a test rather than silently disabling steering.
+- [ ] Contract tests assert on the **injected output**, not only that parsing succeeded ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) — payload drift fails silently).
+- [ ] Every row of the capability matrix above is backed by a passing test, and any half that cannot be delivered on a client is published as unsupported for that client rather than left implied.
+- [ ] Claude Code salience gate compared against a `"type":"prompt"` hook; the cheaper mechanism wins and the comparison is recorded.
+- [ ] Install command is idempotent, reports the config diff it applied, **and states that hooks load at session start so a client restart is required** before the change takes effect.
+- [ ] Lint / typecheck / unit tests / build pass for touched packages.
+
+### E2E validation
+
+- [ ] Fed a recorded Claude Code `Stop` payload against a temp-dir vault, `brain-hook` emits a capture directive containing that vault's `RULES.md` rules.
+- [ ] Same payload with an empty-activity session emits no directive.
+- [ ] Fed a `UserPromptSubmit` payload whose text matches a seeded note, the handler injects that note; a non-matching prompt injects nothing.
+- [ ] Codex and Cursor payloads for the equivalent events produce equivalent injected output from the same core model.
+- [ ] Desktop E2E: a capture pass writing into an open note does not clobber the editor's unsaved state.
+
+## Notes
+
+- **The write policy is the accepted risk.** Captures auto-file directly into the vault, including appends to notes the owner authored, with no review queue — recoverability comes from trash + atomic rename + conflict guard. Inbox-staged writes are the documented fallback if this proves damaging ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) → Revisit if).
+- No new egress: the distilling agent is the one already in the conversation. Core gains no model credentials in this epic — that was the deciding objection against a background distiller.
+- Hook payload shapes are third-party and unversioned. Treat every adapter as a contract that will break, and prefer failing loudly to steering silently.
+- Marketing (`apps/web`) may describe ambient capture only after phase 1 ships.

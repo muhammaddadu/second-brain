@@ -31,11 +31,14 @@ Epic IDs are stable (never renumbered); **table order is the build order**.
 | [E9](E9-wikilinks.md) | Wikilinks | Done ✓ | E2, E4 |
 | [E11](E11-multi-hop-recall.md) | Multi-hop recall | Done ✓ | E4, E6, E9 |
 | [E12](E12-markdown-vaults.md) | Markdown-powered vaults | Done ✓ | E0, E2, E3, E8 |
-| [E10](E10-deeper-memory-semantics.md) | Deeper memory semantics | **Proposed** (decide later; multi-hop graduated to E11) | E4, E6, E9 if pursued |
+| [E13](E13-ambient-capture-and-recall.md) | Ambient capture & recall | **Proposed** (next; capture then recall) | E4, E6, E9, E11 |
+| [E10](E10-deeper-memory-semantics.md) | Deeper memory semantics | **Proposed** (decide later; multi-hop → E11, capture → E13) | E4, E6, E9 if pursued |
 
 > **E12 shipped 2026-07-28.** It makes a vault's note format a choice — Markdown-powered or JSON-powered — with per-file dispatch so an existing folder of `.md` notes opens and edits in place ([ADR 0013](../../adr/0013-per-file-note-format-markdown-vaults.md)).
 
-> **E10 is not in the active build order.** It parks remaining reference-inspired ideas (memory status, richer auto-linking, capture pipelines). Multi-hop recall shipped as [E11](E11-multi-hop-recall.md). Cloud-hosted memory stays out — see E10.
+> **E13 is the next epic.** It closes the gap between the vault being *accessible* to agents and being *kept current* by them: client hooks inject the owner's `RULES.md` as capture policy so the live agent files notes without being told ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)).
+
+> **E10 is not in the active build order.** It parks remaining reference-inspired ideas (memory status, richer auto-linking). Multi-hop recall shipped as [E11](E11-multi-hop-recall.md); capture graduated to [E13](E13-ambient-capture-and-recall.md). Cloud-hosted memory stays out — see E10.
 
 ## Build order & dependencies
 
@@ -61,6 +64,10 @@ graph LR
     E2 --> E12
     E3 --> E12
     E8 --> E12
+    E4 --> E13[E13 Ambient capture & recall]
+    E6 --> E13
+    E9 --> E13
+    E11 --> E13
 ```
 
 ## Testing is first-class
@@ -71,4 +78,4 @@ E2E testing is not a final phase and not its own epic — it's a standing requir
 
 Everything in [PRD §5](../prd.md#5-out-of-scope-v1): sync, mobile, collaboration, agent permission tiers, plugins, publishing. Don't build ahead of the epics.
 
-Proposed post-v1 ideas (not scheduled): [E10 — Deeper memory semantics](E10-deeper-memory-semantics.md).
+Next epic: [E13 — Ambient capture & recall](E13-ambient-capture-and-recall.md). Proposed post-v1 ideas (not scheduled): [E10 — Deeper memory semantics](E10-deeper-memory-semantics.md).

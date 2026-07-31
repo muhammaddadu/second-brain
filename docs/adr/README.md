@@ -19,3 +19,4 @@ Significant architecture decisions, one per file, append-only. A decision is nev
 | [0011](0011-packaging-and-distribution-electron-builder.md) | Package & distribute with electron-builder (per-OS installers; signing credential-gated) | accepted |
 | [0012](0012-macos-code-signing-fastlane-match-api-key.md) | Sign macOS builds with fastlane match; notarize with an App Store Connect API key | accepted |
 | [0013](0013-per-file-note-format-markdown-vaults.md) | Dispatch note format per file; let a vault default to Markdown or JSON | accepted |
+| [0014](0014-ambient-capture-and-recall-via-agent-client-hooks.md) | Keep the vault current from agent-client hooks that inject `RULES.md` and let the live agent write | proposed |

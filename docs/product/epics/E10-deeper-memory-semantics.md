@@ -13,6 +13,7 @@ Shipped epics (E0–E9) already deliver a local vault with agent read/write (MCP
 | Theme | Decision | Where |
 |-------|----------|--------|
 | Explicit multi-hop recall | **Accepted → shipped** | [E11 — Multi-hop recall](E11-multi-hop-recall.md) |
+| Structured day-capture pipelines | **Accepted → scheduled** (reshaped: hook-driven ambient capture, not in-app connectors) | [E13 — Ambient capture & recall](E13-ambient-capture-and-recall.md) |
 
 ## Product truth today (do not re-claim as new)
 
@@ -51,12 +52,12 @@ Each remaining theme is independently accept/reject. None of these are committed
 
 ### 4. Structured day-capture pipelines
 
-**Idea:** First-class “summarise last 24 hours from connected tools” flows (calendar, chat exports, etc.) beyond “agent uses whatever tools it has.”
+**Decision:** Accepted, reshaped — scheduled as [E13](E13-ambient-capture-and-recall.md) ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)).
 
-**Fits today?** Agent-side possible now via MCP + rules; in-app connectors would be new scope (and often cloud).
+The "if accept" guidance below was followed: capture is **agent-orchestrated via client hooks**, with no connectors in core and no new egress. In-app connectors (calendar, chat exports) remain unaccepted and stay parked here.
 
-- [ ] Decision: accept / reject / defer
-- [ ] If accept: prefer agent-orchestrated capture over shipping connectors in-core
+- [x] Decision: accept (as hook-driven ambient capture)
+- [x] If accept: prefer agent-orchestrated capture over shipping connectors in-core
 
 ## Explicitly out (conflicts with local-first)
 

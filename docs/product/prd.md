@@ -74,6 +74,21 @@ A local-first desktop second brain: notes in owner-chosen folders and tags, rich
 - Because a row is a note, everything else already works on rows: rich editing of the row's page, search/RAG, Markdown export, live updates, and agent/CLI/MCP read-write — an agent adds a row by creating a note with properties, no bespoke schema.
 - Kept clean, not a second system: a database folder opens as a table/board in the right panel; a row opens as its note. Relations/rollups are out of v1.
 
+### §3.9 Ambient operation
+
+Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationale in [ADR 0014](../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md).
+
+§3.5 makes the vault *accessible* to agents and §3.6 tells them how to write into it. Both still require the owner to bring the vault up in each session. Ambient operation removes that step: the vault participates in agent sessions **without being mentioned**.
+
+- **Zero-instruction operation.** The owner never has to say "use second-brain". The vault's presence is asserted by the agent client's own lifecycle, not by the owner's prompt.
+- **Recall before answering.** When the owner submits a prompt, matching notes are found (§3.4 hybrid search, §3.4/E11 recall) and supplied to the agent as context. Bounded: a note-count and character budget, degrading to supplying nothing rather than truncating a note mid-way.
+- **Capture before finishing.** When an agent finishes work, it files what was decided into the vault, following the owner's rules (§3.6) — appending to the best existing note or creating one in the right folder. The canonical §3.6 flow ("summarise the last 24 hours") must work with **no owner request at all**.
+- **`RULES.md` is the only policy surface.** Capture behaviour — what is worth a note, where it goes, and what must **not** be captured — is governed by the same `RULES.md` the owner already edits (§3.6). Editing it changes behaviour with no rebuild and no restart. There is no second settings surface for capture.
+- **No new egress (§4.1 holds).** Distillation is done by the agent already in the owner's session. The product gains no model credentials of its own and sends no conversation content anywhere the client was not already sending it.
+- **Writes are unattended but recoverable (§4.2 holds).** Captured writes may modify notes the owner authored, with no review queue. Recoverability comes from the existing guarantees only — trash, atomic write-then-rename, and the never-clobber conflict guard ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)). No capture path may bypass them.
+- **Client-portable, honestly.** Ambient operation works through each agent client's hook lifecycle, so support is per-client and each client's capability is stated rather than assumed. A client that cannot inject context reliably is documented as capture-only, not advertised as full support.
+- **Degrades to §3.5.** With no hooks installed, the vault must remain exactly as usable as it is today — ambient operation is additive, never a prerequisite.
+
 ## §4 Non-functional requirements
 
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.
@@ -95,6 +110,7 @@ Sync/multi-device, mobile, collaboration/multi-user, agent permission tiers, att
 - Escape hatch: whole-vault Markdown export produces a readable Markdown tree of every note with no owner intervention (§4.4).
 - Search finds a note by meaning, not just keywords, in a 1000+ note vault.
 - An agent adds a Mermaid diagram to a note via MCP/CLI — writing plain Markdown, no schema knowledge — and it renders as a diagram in the app with no owner intervention (§3.7).
+- **Ambient (§3.9):** across a working session in which the owner never mentions the vault, the vault ends the session more current than it started — and the notes it gained are ones the owner judges worth keeping. The negative half counts equally: a session with nothing worth capturing adds nothing.
 
 ## §7 Open questions
 
@@ -103,3 +119,4 @@ Sync/multi-device, mobile, collaboration/multi-user, agent permission tiers, att
 - **§7.3 Concurrency mechanism.** ~~File locking vs. last-write-wins + watcher refresh vs. single-writer daemon.~~ **Resolved by [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md):** atomic write-then-rename + watcher-driven refresh + SQLite WAL; the never-clobber conflict guard shipped in E3.
 - **§7.4 Diagram/embed types beyond Mermaid.** Which further first-class types (e.g. Graphviz/DOT, math/KaTeX, Excalidraw sketches) and in what order. Text-based languages slot into the §3.7 renderer registry; anything with a non-text or binary format needs a [data-model](../architecture/data-model.md) decision first (it strains the text-content and Markdown-export rules). Decide per type as demand appears, starting during E7.
 - **§7.5 Markdown-vault ergonomics.** Open, to settle during/after [E12](epics/E12-markdown-vaults.md): whether save-time normalization of externally authored Markdown is acceptable in daily use (if not, the answer is per-block dirty tracking or a Markdown-native editing path, not more warnings), and how far to chase Obsidian frontmatter compatibility (`tags` shape, aliases, dataview-style keys) before it starts constraining the envelope.
+- **§7.6 Ambient capture salience and write policy.** Open, to settle during [E13](epics/E13-ambient-capture-and-recall.md). Two unknowns, both only answerable in daily use: (a) **what deserves a note** — the threshold lives in `RULES.md` prose, so the question is whether prose is a precise enough instrument or whether capture needs structured criteria; a vault filling with activity logs is worse than a vault with gaps. (b) **whether unattended appends to owner-authored notes are tolerable in practice** — accepted for E13 with trash + conflict guard as the safety net ([ADR 0014](../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)); if a capture pass degrades a hand-written note in a way undo does not make painless, the answer is inbox-staged writes with owner promotion, which is the documented fallback. Do not resolve either by adding warnings.
