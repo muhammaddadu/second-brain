@@ -37,7 +37,9 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 - [ ] `SessionStart` handler emits vault identity + `RULES.md` digest as injected context.
 - [ ] `Stop` handler emits a capture directive carrying the owner's `RULES.md` capture rules; the live agent files notes through core mutations.
 - [ ] "Nothing happened" predicate suppresses the capture directive on sessions with no vault-relevant activity — proven by a session that triggers no directive.
-- [ ] Deterministic session-skeleton extraction is a pure function over the transcript, tested independently of any model.
+- [x] Deterministic session-skeleton extraction is a pure function over the transcript, tested independently of any model. — `transcript.ts`; `transcript.test.ts` (13 tests, incl. truncated/garbage input, de-dup, and per-category bounds)
+- [x] The salience predicate itself is pure and tested: a session with no owner prompt, or one that changed nothing, is not worth capturing. — `isWorthCapturing`, `transcript.test.ts`
+- [x] Capture/recall directive wording is assembled in core from `RULES.md` text (not read from any config of its own), with a stated fallback policy when a vault has no rules. — `ambient.ts`; `ambient.test.ts` (12 tests)
 - [ ] Capture writes go through existing core mutations only — trash, atomic write-then-rename ([ADR 0002](../../adr/0002-vault-concurrency-atomic-write-rename.md)), and the E3 conflict guard all still apply. Proven by a test that a capture pass cannot clobber an externally modified note.
 - [ ] `brain-hook` startup does not initialise the WASM SQLite index for `SessionStart` / `Stop` / `PreToolUse` paths — asserted by a test, not by inspection.
 - [ ] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart.
@@ -50,7 +52,8 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 
 ### Functional — prompt layers & clients
 
-- [ ] MCP server sends an `instructions` string; tool descriptions state trigger conditions imperatively.
+- [x] MCP server sends an `instructions` string, asserted from what the **client** receives over the real protocol handshake, not from what the server was configured with. — `server.ts`; `server.test.ts` → `client.getInstructions()`
+- [ ] Tool descriptions state trigger conditions imperatively (`tools.ts`).
 - [ ] All three client adapters ship with payload fixtures; a fixture mismatch fails a test rather than silently disabling steering.
 - [ ] Contract tests assert on the **injected output**, not only that parsing succeeded ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) — payload drift fails silently).
 - [ ] Every row of the capability matrix above is backed by a passing test, and any half that cannot be delivered on a client is published as unsupported for that client rather than left implied.

@@ -6,7 +6,14 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { importMarkdownAsNote, initVault, openVault, readNote, writeRules } from '@brain/core';
+import {
+  importMarkdownAsNote,
+  initVault,
+  MCP_INSTRUCTIONS,
+  openVault,
+  readNote,
+  writeRules,
+} from '@brain/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -46,6 +53,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await client.close();
   await rm(root, { recursive: true, force: true });
+});
+
+it('sends standing instructions to the client on connect (E13 / ADR 0014)', () => {
+  // The prompt-layer floor: this text reaches the agent's system prompt before any tool is called,
+  // and is the only ambient layer available when hooks aren't installed. Asserting on what the
+  // *client* received, not on what the server was configured with — the delivery is the feature.
+  expect(client.getInstructions()).toBe(MCP_INSTRUCTIONS);
 });
 
 it('lists every registered tool', async () => {

@@ -4,12 +4,18 @@
  * the same server could later ride other transports. Thin by design — behavior lives in the
  * registry's handlers, which live on `packages/core`.
  */
-import type { Vault } from '@brain/core';
+import { MCP_INSTRUCTIONS, type Vault } from '@brain/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { VAULT_TOOLS } from './tools.js';
 
 export function createVaultServer(vault: Vault): McpServer {
-  const server = new McpServer({ name: 'second-brain', version: '1.0.0' });
+  // `instructions` reaches the agent's system prompt at connect time — the one layer that steers a
+  // session before any tool is called, and the only one available when hooks aren't installed
+  // (E13 / ADR 0014). Wording lives in core so every surface says the same thing.
+  const server = new McpServer(
+    { name: 'second-brain', version: '1.0.0' },
+    { instructions: MCP_INSTRUCTIONS },
+  );
   for (const tool of VAULT_TOOLS) {
     server.registerTool(
       tool.name,

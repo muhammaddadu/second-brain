@@ -10,6 +10,12 @@ export {
   renderAgentGuide,
   syncAgentGuide,
 } from './agent-guide.js';
+export {
+  captureDirective,
+  MCP_INSTRUCTIONS,
+  rulesSection,
+  sessionStartContext,
+} from './ambient.js';
 export { blocksToText } from './blocks-text.js';
 export {
   type ConvertNoteResult,
@@ -177,6 +183,12 @@ export {
   type SheetPlan,
   type SpreadsheetImportResult,
 } from './spreadsheet.js';
+export {
+  isWorthCapturing,
+  renderSkeleton,
+  type SessionSkeleton,
+  sessionSkeleton,
+} from './transcript.js';
 export { listTree, type TreeNode, type TreeNodeType } from './tree.js';
 export {
   type Clock,
