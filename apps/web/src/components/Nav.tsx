@@ -23,6 +23,12 @@ export function Nav() {
             Vision
           </a>
           <a
+            href="#ambient"
+            className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
+          >
+            Ambient
+          </a>
+          <a
             href="#features"
             className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
           >

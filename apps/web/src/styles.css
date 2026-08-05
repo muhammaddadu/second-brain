@@ -1,6 +1,21 @@
 @import "tailwindcss";
 
 /*
+ * Typefaces are self-hosted, not loaded from a font CDN. A product whose whole claim is "nothing
+ * leaves your machine" should not hand every visitor's IP to Google to render its own homepage.
+ * Self-hosting also removes two DNS/TLS round-trips from first paint. ~192 KB for the latin subsets
+ * of all three, and the browser fetches only the subsets it needs (unicode-range).
+ *
+ *  - Fraunces — display. The `full` build carries its optical-size, SOFT and WONK axes, which is the
+ *    point: WONK swaps in the flared, off-kilter letterforms that give the headings their character.
+ *  - Instrument Sans — body. Humanist and warm at text sizes, where a geometric sans goes cold.
+ *  - JetBrains Mono — the terminal, RULES.md, and note paths. Anywhere the product is literally text.
+ */
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
  * Warm / paper theme — same tokens as apps/desktop (ux/index.md § Visual design).
  * Marketing surface: editorial paper, ink, single terracotta accent, light + dark.
  */
@@ -14,8 +29,9 @@
   --color-edge: var(--edge);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
-  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Fraunces", "Iowan Old Style", Palatino, Georgia, serif;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces Variable", "Iowan Old Style", Palatino, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root,
@@ -55,6 +71,51 @@
   --edge: #332e26;
   --accent: #d68a5c;
   --accent-ink: #1a1815;
+}
+
+/*
+ * Display type. Fraunces' character lives in axes most sites never touch:
+ *   opsz  — optical size. At display sizes the high-opsz cut has finer hairlines and tighter joins.
+ *   SOFT  — rounds the terminals; a little warmth, matching the paper palette.
+ *   WONK  — the reason to pick Fraunces at all: swaps in the flared, slightly off-kilter alternates
+ *           (the splayed `y`, the curled `g`). Handmade rather than corporate.
+ * Applied via a class so body copy keeps the neutral cut and stays readable.
+ */
+.font-serif {
+  font-variation-settings:
+    "opsz" 96,
+    "SOFT" 40,
+    "WONK" 1;
+  letter-spacing: -0.018em;
+}
+
+/* Italics carry the wonk further — used for the one accented word per heading. */
+.font-serif em,
+.font-serif i {
+  font-variation-settings:
+    "opsz" 96,
+    "SOFT" 70,
+    "WONK" 1;
+}
+
+/* Smaller serif (sub-headings) wants a lower optical size or the hairlines disappear. */
+.font-serif-sm {
+  font-family: var(--font-serif);
+  font-variation-settings:
+    "opsz" 24,
+    "SOFT" 30,
+    "WONK" 1;
+  letter-spacing: -0.01em;
+}
+
+/* Tabular, slightly tightened mono for paths, commands and rule snippets. */
+.font-mono,
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+  font-variation-settings: "wght" 450;
+  font-feature-settings: "calt" 1;
 }
 
 html {

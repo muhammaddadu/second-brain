@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Ambient } from './components/Ambient';
 import { Download } from './components/Download';
 import { Features } from './components/Features';
 import { Footer } from './components/Footer';
@@ -73,6 +74,7 @@ function AppShell() {
         <Hero primaryDownloadHref={cta.href} primaryDownloadLabel={cta.label} />
         <Vision />
         <ValueProps />
+        <Ambient />
         <Features />
         <Gallery />
         <Product />
