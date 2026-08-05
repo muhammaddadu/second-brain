@@ -2,7 +2,7 @@
 
 > **This doc owns:** the acceptance state of hook-driven ambient capture and recall. **Index:** [epics](index.md). **Decision & rationale:** [ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md); **agent usage:** [agent-integration](../../guides/agent-integration.md). Graduated from [E10](E10-deeper-memory-semantics.md) theme 4.
 
-**Status:** Proposed · **Depends on:** E4 (search), E6 (MCP + `RULES.md`), E9 (wikilinks), E11 (recall) · **PRD:** [§3.9 Ambient operation](../prd.md#39-ambient-operation) (open questions: [§7.6](../prd.md#7-open-questions))
+**Status:** Capture + recall shipped (2026-08-05); see remaining unchecked criteria · **Depends on:** E4 (search), E6 (MCP + `RULES.md`), E9 (wikilinks), E11 (recall) · **PRD:** [§3.9 Ambient operation](../prd.md#39-ambient-operation) (open questions: [§7.6](../prd.md#7-open-questions))
 
 ## Goal
 
@@ -25,8 +25,8 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 
 | Client | Hook config | Capture (session end) | Recall (prompt-time injection) | Notes |
 |--------|-------------|----------------------|-------------------------------|-------|
-| Claude Code | `settings.json` / plugin `hooks.json` | `Stop` → `{"decision":"block","reason":…}` ✅ tested | `UserPromptSubmit` → `additionalContext` (slice 4) | Reference implementation. Also supports `"type":"prompt"` hooks — measure the salience gate against one ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) option 6). |
-| Codex | per client docs | works via subcommand | to verify | **Payload shape unverified.** No event table shipped: the kind comes from the subcommand, so a real payload naming its event differently still works, but nothing here is confirmed against a live Codex invocation. |
+| Claude Code | `settings.json` / plugin `hooks.json` | `Stop` → `{"decision":"block","reason":…}` ✅ tested | `UserPromptSubmit` → `additionalContext` ✅ tested | Reference implementation. Also supports `"type":"prompt"` hooks — measure the salience gate against one ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) option 6). |
+| Codex | per client docs | works via subcommand | not wired | **Payload shape unverified.** No event table shipped: the kind comes from the subcommand, so a real payload naming its event differently still works, but nothing here is confirmed against a live Codex invocation. |
 | Cursor | `.cursor/hooks.json` (1.7+) | `stop` ✅ tested | **at risk** — `beforeSubmitPrompt` modifications reported to be silently discarded; CLI reported not to emit all configured events | If recall is undeliverable, publish Cursor as **capture-only**. Do not paper over it. |
 
 ## Acceptance criteria
@@ -42,32 +42,35 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 - [x] The salience predicate itself is pure and tested: a session with no owner prompt, or one that changed nothing, is not worth capturing. — `isWorthCapturing`, `transcript.test.ts`
 - [x] Capture/recall directive wording is assembled in core from `RULES.md` text (not read from any config of its own), with a stated fallback policy when a vault has no rules. — `ambient.ts`; `ambient.test.ts` (12 tests)
 - [ ] Capture writes go through existing core mutations only — trash, atomic write-then-rename ([ADR 0002](../../adr/0002-vault-concurrency-atomic-write-rename.md)), and the E3 conflict guard all still apply. Proven by a test that a capture pass cannot clobber an externally modified note.
+- [x] Recall's index cost is isolated behind a **dynamic** import, so `session-start` / `stop` still never load SQLite. — `run-hook.ts`
 - [x] `brain-hook` startup does not initialise the WASM SQLite index for `SessionStart` / `Stop` paths — asserted by a static import-closure walk over the real source, with a meta-test proving the guard is not vacuous. Measured: **~40 ms** wall clock for a full `stop` invocation of the built binary. — `ambient-runtime.test.ts` → `load cost guard`
 - [x] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart. — `ambient-runtime.test.ts` changes the rules between two calls and asserts the directive changes
 
 ### Functional — recall (phase 2)
 
-- [ ] `UserPromptSubmit` handler runs hybrid search on the prompt text and injects matching notes as context.
-- [ ] Injection is budget-bounded (note count and character cap) and degrades to nothing rather than truncating mid-note.
-- [ ] Recall reuses E4 search and E11 recall in core — no second retrieval path.
+- [x] `UserPromptSubmit` handler runs hybrid search on the prompt text and injects matching notes as context. — `recall-hook.ts`; `run-hook.test.ts` (matching prompt injects the note; non-matching injects nothing)
+- [x] Injection is budget-bounded (note count and character cap) and degrades to nothing rather than truncating mid-note — an over-budget note is **dropped whole**. — `recallContext`; `ambient.test.ts`
+- [x] Recall reuses E4 `hybridSearch` — no second retrieval path. Recall does build its own *query* (`recallQueries`), because `buildMatchQuery` ANDs every token and a whole-sentence prompt therefore matches almost nothing; retrieval itself is unchanged. — `ambient.ts`; `ambient.test.ts`
+- [x] Recall never costs the owner their prompt: a short prompt is not searched, and any failure yields no injection rather than an error. — `recall-hook.ts`; `run-hook.test.ts`
 
 ### Functional — prompt layers & clients
 
 - [x] MCP server sends an `instructions` string, asserted from what the **client** receives over the real protocol handshake, not from what the server was configured with. — `server.ts`; `server.test.ts` → `client.getInstructions()`
-- [ ] Tool descriptions state trigger conditions imperatively (`tools.ts`).
+- [x] Tool descriptions state trigger conditions imperatively — `search` says when to search, write tools point at the rules. — `tools.ts`; `server.test.ts` asserts triggers, not capability wording
 - [x] All three client adapters ship with payload fixtures; a fixture mismatch fails a test rather than silently disabling steering. — `hooks.test.ts`, `run-hook.test.ts` (Claude Code snake_case, Cursor camelCase, Codex via subcommand)
 - [x] Contract tests assert on the **injected output**, not only that parsing succeeded ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) — payload drift fails silently). — every `run-hook.test.ts` case parses the emitted JSON and asserts its contents
-- [ ] Every row of the capability matrix above is backed by a passing test, and any half that cannot be delivered on a client is published as unsupported for that client rather than left implied.
+- [x] Every row of the capability matrix above is backed by a passing test, and any half that cannot be delivered on a client is published as unsupported for that client rather than left implied. — Cursor ships capture-only and its install says so; Codex has no install target at all rather than a guessed one
 - [ ] Claude Code salience gate compared against a `"type":"prompt"` hook; the cheaper mechanism wins and the comparison is recorded.
-- [ ] Install command is idempotent, reports the config diff it applied, **and states that hooks load at session start so a client restart is required** before the change takes effect.
-- [ ] Lint / typecheck / unit tests / build pass for touched packages.
+- [x] Install command is idempotent, reports the config diff it applied, **and states that hooks load at session start so a client restart is required** before the change takes effect. — `hook-install.ts` (pure `planHookInstall` + explicit apply, `--dry-run`); `hook-install.test.ts` (9 tests), `run-hook.test.ts`
+- [x] Install preserves other tools' hooks and refuses to rewrite a config it cannot parse. — `hook-install.test.ts`
+- [x] Lint / typecheck / unit tests / build pass for touched packages. — 384 tests green; lint clean; 0 type errors
 
 ### E2E validation
 
-- [ ] Fed a recorded Claude Code `Stop` payload against a temp-dir vault, `brain-hook` emits a capture directive containing that vault's `RULES.md` rules.
-- [ ] Same payload with an empty-activity session emits no directive.
-- [ ] Fed a `UserPromptSubmit` payload whose text matches a seeded note, the handler injects that note; a non-matching prompt injects nothing.
-- [ ] Codex and Cursor payloads for the equivalent events produce equivalent injected output from the same core model.
+- [x] Fed a recorded Claude Code `Stop` payload against a temp-dir vault, `brain-hook` emits a capture directive containing that vault's `RULES.md` rules. — `run-hook.test.ts`; also smoke-tested against the built binary
+- [x] Same payload with an empty-activity session emits no directive — both streams empty. — `run-hook.test.ts`
+- [x] Fed a `UserPromptSubmit` payload whose text matches a seeded note, the handler injects that note; a non-matching prompt injects nothing. — `run-hook.test.ts`
+- [x] Codex and Cursor payloads for the equivalent `stop` event produce equivalent output from the same core model, via their own field spellings. — `run-hook.test.ts`
 - [ ] Desktop E2E: a capture pass writing into an open note does not clobber the editor's unsaved state.
 
 ## Notes

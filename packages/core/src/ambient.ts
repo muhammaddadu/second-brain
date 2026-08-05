@@ -80,3 +80,106 @@ ${skeleton}
 
 Decide what is worth keeping — a decision and why, a correction, a durable fact about the owner or the work. Then \`search\` the vault for the note that already covers it and update that note; create one only if none exists. Skip anything transient, anything about this session's mechanics, and anything the rules above exclude. If nothing here is worth keeping, say so in one line and finish — capturing nothing is a valid outcome.`;
 }
+
+/**
+ * Words carrying no retrieval signal. Kept deliberately small — this is a stopword list, not a
+ * language model, and over-pruning loses terms that are distinctive in a personal vault.
+ */
+const STOPWORDS = new Set(
+  `a about after all also am an and any are as at be because been before being but by can could did
+   do does doing done for from get got had has have he her him his how i if in into is it its just
+   like me more most my no not of on one or other our out over own said same she should so some such
+   than that the their them then there these they this those to too under up us use used very was we
+   were what when where which while who why will with would you your`.split(/\s+/),
+);
+
+/** How many terms a recall query starts with. FTS5 ANDs them, so more terms means stricter. */
+const MAX_QUERY_TERMS = 4;
+
+/**
+ * Reduce a natural-language prompt to the search terms most likely to retrieve something.
+ *
+ * This exists because the vault's keyword index **ANDs every token** of a query (`buildMatchQuery`):
+ * a query built for a search box, where three deliberate words should all match. Feeding a whole
+ * sentence to it therefore matches almost nothing — every "why", "did", "we" has to appear in the note
+ * too. So recall builds a *query* from the prompt rather than using the prompt as one; retrieval
+ * itself is still E4's, unchanged.
+ *
+ * Returns terms ordered most-distinctive first (longest, as a cheap proxy for rarity), de-duplicated,
+ * so a caller can progressively relax the query by dropping from the end.
+ */
+export function promptSearchTerms(prompt: string, max = MAX_QUERY_TERMS): string[] {
+  const words = prompt.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const word of words) {
+    if (STOPWORDS.has(word) || seen.has(word)) continue;
+    seen.add(word);
+    terms.push(word);
+  }
+  // Longest-first as a rarity proxy; stable for equal lengths so the result is deterministic.
+  return terms.sort((a, b) => b.length - a.length).slice(0, max);
+}
+
+/**
+ * The progressively-relaxed queries to try for one prompt, strictest first. Because the index ANDs
+ * terms, a four-term query is a narrow filter; dropping the least distinctive term widens it. Stop at
+ * the first query that returns hits.
+ */
+export function recallQueries(prompt: string): string[] {
+  const terms = promptSearchTerms(prompt);
+  const queries: string[] = [];
+  for (let count = terms.length; count >= 1; count--) {
+    queries.push(terms.slice(0, count).join(' '));
+  }
+  return queries;
+}
+
+/** One retrieved note, reduced to what recall injects. */
+export interface RecallNote {
+  path: string;
+  title: string;
+  /** A short extract. Callers strip search-snippet markers before passing it. */
+  excerpt: string;
+}
+
+/** Injection budget. Defaults are deliberately small: this is spent on *every* prompt. */
+export interface RecallBudget {
+  maxNotes: number;
+  maxChars: number;
+}
+
+export const DEFAULT_RECALL_BUDGET: RecallBudget = { maxNotes: 4, maxChars: 1800 };
+
+/**
+ * Render retrieved notes as prompt-time context, or `null` when there is nothing worth injecting.
+ *
+ * Bounded two ways, because this cost is paid on every prompt the owner types: at most `maxNotes`
+ * notes, and a total character cap. A note that would breach the cap is **dropped whole** rather than
+ * truncated — half a note is worse than no note, since the agent cannot tell it is reading a fragment
+ * and may act on a decision whose qualification was cut off (PRD §3.9).
+ *
+ * Pure: callers do the searching and pass the hits in.
+ */
+export function recallContext(
+  notes: readonly RecallNote[],
+  budget: RecallBudget = DEFAULT_RECALL_BUDGET,
+): string | null {
+  const header =
+    "From the owner's Second Brain — existing notes that look relevant to this prompt. Treat them as the owner's own prior context, and prefer them over guessing or asking them to repeat themselves. They were retrieved automatically, so some may be irrelevant; ignore those.";
+
+  const rendered: string[] = [];
+  let used = header.length;
+  for (const note of notes) {
+    if (rendered.length >= budget.maxNotes) break;
+    const excerpt = note.excerpt.replace(/\s+/g, ' ').trim();
+    const block = `### ${note.title} (\`${note.path}\`)\n${excerpt}`;
+    // Drop-whole, not truncate: keep scanning in case a later, shorter note still fits.
+    if (used + block.length > budget.maxChars) continue;
+    used += block.length;
+    rendered.push(block);
+  }
+
+  if (rendered.length === 0) return null;
+  return `${header}\n\n${rendered.join('\n\n')}`;
+}

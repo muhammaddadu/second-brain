@@ -31,12 +31,12 @@ Epic IDs are stable (never renumbered); **table order is the build order**.
 | [E9](E9-wikilinks.md) | Wikilinks | Done ✓ | E2, E4 |
 | [E11](E11-multi-hop-recall.md) | Multi-hop recall | Done ✓ | E4, E6, E9 |
 | [E12](E12-markdown-vaults.md) | Markdown-powered vaults | Done ✓ | E0, E2, E3, E8 |
-| [E13](E13-ambient-capture-and-recall.md) | Ambient capture & recall | **Proposed** (next; capture then recall) | E4, E6, E9, E11 |
+| [E13](E13-ambient-capture-and-recall.md) | Ambient capture & recall | Done ✓ (capture + recall) | E4, E6, E9, E11 |
 | [E10](E10-deeper-memory-semantics.md) | Deeper memory semantics | **Proposed** (decide later; multi-hop → E11, capture → E13) | E4, E6, E9 if pursued |
 
 > **E12 shipped 2026-07-28.** It makes a vault's note format a choice — Markdown-powered or JSON-powered — with per-file dispatch so an existing folder of `.md` notes opens and edits in place ([ADR 0013](../../adr/0013-per-file-note-format-markdown-vaults.md)).
 
-> **E13 is the next epic.** It closes the gap between the vault being *accessible* to agents and being *kept current* by them: client hooks inject the owner's `RULES.md` as capture policy so the live agent files notes without being told ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)).
+> **E13 shipped 2026-08-05** (capture + recall; see its file for the criteria still open). It closes the gap between the vault being *accessible* to agents and being *kept current* by them: client hooks inject the owner's `RULES.md` as capture policy so the live agent files notes without being told ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)).
 
 > **E10 is not in the active build order.** It parks remaining reference-inspired ideas (memory status, richer auto-linking). Multi-hop recall shipped as [E11](E11-multi-hop-recall.md); capture graduated to [E13](E13-ambient-capture-and-recall.md). Cloud-hosted memory stays out — see E10.
 

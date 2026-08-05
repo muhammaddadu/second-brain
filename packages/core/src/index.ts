@@ -12,7 +12,13 @@ export {
 } from './agent-guide.js';
 export {
   captureDirective,
+  DEFAULT_RECALL_BUDGET,
   MCP_INSTRUCTIONS,
+  promptSearchTerms,
+  type RecallBudget,
+  type RecallNote,
+  recallContext,
+  recallQueries,
   rulesSection,
   sessionStartContext,
 } from './ambient.js';

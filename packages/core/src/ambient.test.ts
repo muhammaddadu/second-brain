@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   captureDirective,
   MCP_INSTRUCTIONS,
+  promptSearchTerms,
+  type RecallNote,
+  recallContext,
+  recallQueries,
   rulesSection,
   sessionStartContext,
 } from './ambient.js';
@@ -53,6 +57,96 @@ describe('sessionStartContext', () => {
     const context = sessionStartContext(RULES);
     expect(context).toContain(MCP_INSTRUCTIONS);
     expect(context).toContain('Never capture credentials.');
+  });
+});
+
+describe('promptSearchTerms / recallQueries', () => {
+  const PROMPT = 'why did we avoid a background distiller for capture?';
+
+  it('drops stopwords and punctuation, keeping the distinctive terms', () => {
+    const terms = promptSearchTerms(PROMPT);
+    expect(terms).toContain('background');
+    expect(terms).toContain('distiller');
+    for (const stop of ['why', 'did', 'for']) expect(terms).not.toContain(stop);
+  });
+
+  it('orders most-distinctive first and caps the count', () => {
+    const terms = promptSearchTerms(PROMPT);
+    expect(terms.length).toBeLessThanOrEqual(4);
+    expect(terms[0]?.length).toBeGreaterThanOrEqual(terms[terms.length - 1]?.length ?? 0);
+  });
+
+  it('produces progressively wider queries, strictest first', () => {
+    // The index ANDs terms, so a 4-term query is a narrow filter. Relaxing is what makes a
+    // whole-sentence prompt retrievable at all.
+    const queries = recallQueries(PROMPT);
+    expect(queries.length).toBeGreaterThan(1);
+    const widths = queries.map((q) => q.split(' ').length);
+    expect(widths).toEqual([...widths].sort((a, b) => b - a));
+    expect(widths[widths.length - 1]).toBe(1);
+  });
+
+  it('yields no queries for a prompt made entirely of stopwords', () => {
+    expect(recallQueries('why did we do that')).toEqual([]);
+  });
+
+  it('is deterministic', () => {
+    expect(recallQueries(PROMPT)).toEqual(recallQueries(PROMPT));
+  });
+});
+
+describe('recallContext', () => {
+  const note = (n: number, chars = 40): RecallNote => ({
+    path: `Notes/n${n}.md`,
+    title: `Note ${n}`,
+    excerpt: 'x'.repeat(chars),
+  });
+
+  it('renders retrieved notes with their titles and paths', () => {
+    const context = recallContext([
+      { path: 'D/hooks.md', title: 'Hooks', excerpt: 'we chose hooks' },
+    ]);
+    expect(context).toContain('Hooks');
+    expect(context).toContain('D/hooks.md');
+    expect(context).toContain('we chose hooks');
+  });
+
+  it('returns null when nothing was retrieved, so nothing is injected', () => {
+    expect(recallContext([])).toBeNull();
+  });
+
+  it('caps the number of notes', () => {
+    const context = recallContext(
+      [1, 2, 3, 4, 5, 6].map((n) => note(n)),
+      {
+        maxNotes: 2,
+        maxChars: 10_000,
+      },
+    );
+    expect(context).toContain('Note 1');
+    expect(context).toContain('Note 2');
+    expect(context).not.toContain('Note 3');
+  });
+
+  it('drops an over-budget note whole rather than truncating it mid-note', () => {
+    // Half a note is worse than none: the agent cannot tell it is reading a fragment.
+    const context = recallContext([note(1, 5000), note(2, 20)], { maxNotes: 4, maxChars: 900 });
+    expect(context).not.toContain('Note 1');
+    expect(context).toContain('Note 2');
+  });
+
+  it('returns null when every hit is over budget, rather than injecting a header alone', () => {
+    expect(recallContext([note(1, 5000)], { maxNotes: 4, maxChars: 500 })).toBeNull();
+  });
+
+  it('tells the agent the notes were retrieved automatically and may be irrelevant', () => {
+    // Without this the agent treats every hit as deliberately supplied and forces it into the answer.
+    expect(recallContext([note(1)])).toMatch(/retrieved automatically/i);
+  });
+
+  it('flattens whitespace so an injected excerpt cannot break the surrounding structure', () => {
+    const context = recallContext([{ path: 'a.md', title: 'A', excerpt: 'one\n\n\ttwo' }]);
+    expect(context).toContain('one two');
   });
 });
 

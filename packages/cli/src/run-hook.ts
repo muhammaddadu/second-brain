@@ -14,7 +14,15 @@
  *
  * [ADR 0014]: ../../../docs/adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md
  */
-import { decideHookOutcome, nodeAmbientDeps, resolveHookVault } from '@brain/core/ambient-runtime';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  decideHookOutcome,
+  nodeAmbientDeps,
+  readTextOrNull,
+  resolveHookVault,
+} from '@brain/core/ambient-runtime';
 import {
   HOOK_CLIENTS,
   HOOK_EVENT_KINDS,
@@ -22,7 +30,9 @@ import {
   type HookEventKind,
   parseHookStdin,
   renderHookResponse,
+  supportsInjection,
 } from '@brain/core/hooks';
+import { HOOK_INSTALL_TARGETS, planHookInstall, renderInstallPlan } from './hook-install.js';
 
 export interface HookIo {
   env: NodeJS.ProcessEnv;
@@ -36,6 +46,7 @@ export interface HookIo {
 export const HOOK_USAGE = `brain-hook — keep a Second Brain vault current from agent-client hooks
 
 Usage: brain-hook <event> --client <client> [--vault <path>]
+       brain-hook install --client <client> [--vault <path>] [--dry-run]
 
 Events:  ${HOOK_EVENT_KINDS.join(' | ')}
 Clients: ${HOOK_CLIENTS.join(' | ')}
@@ -46,7 +57,11 @@ a failing hook would break the owner's session.
 
 The vault is found by walking up from the working directory the client reports,
 or taken from --vault / BRAIN_VAULT. Capture policy comes from the vault's
-RULES.md, read at hook time.`;
+RULES.md, read at hook time.
+
+install wires these hooks into the client's own config. It is idempotent, prints
+what it changed, and --dry-run shows the merged config without writing it.
+Installable clients: ${Object.keys(HOOK_INSTALL_TARGETS).join(', ')}.`;
 
 function isHookClient(value: string): value is HookClient {
   return (HOOK_CLIENTS as readonly string[]).includes(value);
@@ -67,9 +82,58 @@ function flag(argv: string[], name: string): string | undefined {
   return undefined;
 }
 
+/** True when `--name` is present as a bare boolean flag. */
+function boolFlag(argv: string[], name: string): boolean {
+  return argv.includes(`--${name}`);
+}
+
 /**
- * Run one hook invocation. Returns the process exit code, which is **always 0** — the return type is
- * kept for symmetry with `run`, not because a hook may fail.
+ * Wire `brain-hook` into a client's own config. Unlike the hook events, this is a human-run command:
+ * it reports on **stdout** and returns a non-zero code on failure, because a person is reading it.
+ *
+ * The merge itself is a pure function ({@link planHookInstall}); this only does the file I/O, so the
+ * "what would change" question is answerable without touching disk.
+ */
+async function installHooks(argv: string[], client: HookClient, io: HookIo): Promise<number> {
+  const dryRun = boolFlag(argv, 'dry-run');
+  const plan = planHookInstall(
+    client,
+    await readTextOrNull(installConfigPath(client, io)),
+    flag(argv, 'vault') ?? io.env.BRAIN_VAULT,
+    io.env.HOME,
+  );
+
+  if (!plan) {
+    io.err(
+      `brain-hook install: no known config location for '${client}'. Installable: ${Object.keys(HOOK_INSTALL_TARGETS).join(', ')}.`,
+    );
+    return 1;
+  }
+
+  for (const line of renderInstallPlan(plan, dryRun)) io.out(line);
+
+  if (!plan.changed || dryRun) return 0;
+
+  try {
+    await mkdir(dirname(plan.configPath), { recursive: true });
+    await writeFile(plan.configPath, plan.contents, 'utf8');
+  } catch (error) {
+    io.err(`brain-hook install: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+  return 0;
+}
+
+/** Where the plan will read from — resolved the same way the plan resolves its write target. */
+function installConfigPath(client: HookClient, io: HookIo): string {
+  const target = HOOK_INSTALL_TARGETS[client];
+  if (!target) return '';
+  return join(io.env.HOME ?? homedir(), target.configPath);
+}
+
+/**
+ * Run one hook invocation. Returns the process exit code, which is **always 0** for hook events — the
+ * only non-zero exits come from `install`, which a person runs and reads.
  */
 export async function runHook(argv: string[], io: HookIo): Promise<number> {
   const [event] = argv;
@@ -77,6 +141,17 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
   if (!event || event === '--help' || event === '-h') {
     io.err(HOOK_USAGE);
     return 0;
+  }
+
+  // `install` is the one subcommand that is not a hook event: it is a human-run setup step, so it
+  // reports on stdout and is checked before the event-kind guard below.
+  if (event === 'install') {
+    const clientArg = flag(argv, 'client');
+    if (!clientArg || !isHookClient(clientArg)) {
+      io.err(`brain-hook install: --client must be one of: ${HOOK_CLIENTS.join(', ')}`);
+      return 1;
+    }
+    return installHooks(argv, clientArg, io);
   }
 
   // An unknown event or client is a misconfiguration, not a session-breaking error: say so on stderr
@@ -101,7 +176,23 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
       flag(argv, 'vault') ?? io.env.BRAIN_VAULT,
       nodeAmbientDeps,
     );
-    const outcome = await decideHookOutcome(parsed, vaultRoot, nodeAmbientDeps);
+    let outcome = await decideHookOutcome(parsed, vaultRoot, nodeAmbientDeps);
+
+    // Recall is the one path that needs the search index. Reached by *dynamic* import and only when
+    // the client can actually take injected context, so `session-start` and `stop` never pay for
+    // SQLite (ADR 0014 driver 6).
+    if (
+      outcome.effect === 'none' &&
+      parsed.kind === 'user-prompt' &&
+      vaultRoot &&
+      parsed.userPrompt &&
+      supportsInjection(parsed.client)
+    ) {
+      const { recallForPrompt } = await import('./recall-hook.js');
+      const context = await recallForPrompt(vaultRoot, parsed.userPrompt, io.env);
+      if (context) outcome = { effect: 'inject', context };
+    }
+
     const response = renderHookResponse(parsed, outcome);
     if (response) io.out(response);
   } catch (error) {

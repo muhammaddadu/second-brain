@@ -86,7 +86,7 @@ export const VAULT_TOOLS: VaultTool[] = [
   {
     name: 'search',
     description:
-      'Search the vault (keyword full-text; also semantic when the server is configured with an embedding provider). Returns ranked notes with snippets as JSON.',
+      'Search the vault (keyword full-text; also semantic when the server is configured with an embedding provider). Returns ranked notes with snippets as JSON. Call this whenever the owner refers to a person, project, decision, or preference that the vault may already hold — before asking them to repeat themselves, and before creating a note that may duplicate an existing one.',
     schema: {
       query: z.string().describe('What to search for'),
       limit: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
@@ -154,7 +154,8 @@ export const VAULT_TOOLS: VaultTool[] = [
   },
   {
     name: 'read_note',
-    description: 'Read a note: its title, tags, and content as plain text.',
+    description:
+      'Read a note: its title, tags, and content as plain text. Read the note before updating it, so an update adds to what is there instead of replacing it.',
     schema: { path },
     handler: async (vault, args) => {
       const relPath = String(args.path);

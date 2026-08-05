@@ -3,10 +3,10 @@
  * asserting on the JSON the client would receive. Payload shapes are the documented Claude Code
  * common fields (official `plugin-dev` `hook-development` skill) — a drift in what we read fails here.
  */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initVault, openVault, writeRules } from '@brain/core';
+import { importMarkdownAsNote, initVault, openVault, writeRules } from '@brain/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type HookIo, runHook } from './run-hook.js';
 
@@ -173,6 +173,112 @@ describe('client portability', () => {
       transcript_path: transcript,
     });
     expect(JSON.parse(stdout).decision).toBe('block');
+  });
+});
+
+describe('recall at prompt time', () => {
+  it('injects notes that match the prompt as additionalContext', async () => {
+    const vault = openVault(root);
+    await importMarkdownAsNote(
+      vault,
+      'Decisions/hooks.note.json',
+      'We chose agent-client hooks over a background distiller to avoid a second egress path.',
+      { title: 'Ambient capture decision', tags: ['decision'] },
+    );
+    const { stdout } = await invoke(['user-prompt', '--client', 'claude-code'], {
+      hook_event_name: 'UserPromptSubmit',
+      cwd: root,
+      user_prompt: 'why did we avoid a background distiller for capture?',
+    });
+    const parsed = JSON.parse(stdout);
+    expect(parsed.hookSpecificOutput.hookEventName).toBe('UserPromptSubmit');
+    expect(parsed.hookSpecificOutput.additionalContext).toContain('Ambient capture decision');
+    expect(parsed.hookSpecificOutput.additionalContext).toContain('Decisions/hooks.note.json');
+  });
+
+  it('injects nothing when no note matches', async () => {
+    const { stdout } = await invoke(['user-prompt', '--client', 'claude-code'], {
+      hook_event_name: 'UserPromptSubmit',
+      cwd: root,
+      user_prompt: 'zzzznonexistenttopic quuxbaz please',
+    });
+    expect(stdout).toBe('');
+  });
+
+  it('does not search on a prompt too short to be a query', async () => {
+    // "ok"/"go on" would return noise, and injected noise on every turn destroys trust in recall.
+    const { stdout } = await invoke(['user-prompt', '--client', 'claude-code'], {
+      hook_event_name: 'UserPromptSubmit',
+      cwd: root,
+      user_prompt: 'ok',
+    });
+    expect(stdout).toBe('');
+  });
+
+  it('injects nothing for a client whose injection path is unverified', async () => {
+    const { stdout } = await invoke(['user-prompt', '--client', 'cursor'], {
+      event: 'beforeSubmitPrompt',
+      cwd: root,
+      prompt: 'why did we avoid a background distiller for capture?',
+    });
+    expect(stdout).toBe('');
+  });
+});
+
+describe('install', () => {
+  it('reports the plan and writes the client config', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'brain-home-'));
+    try {
+      const { code, stdout } = await invoke(
+        ['install', '--client', 'claude-code'],
+        {},
+        {
+          HOME: home,
+          BRAIN_VAULT: root,
+        },
+      );
+      expect(code).toBe(0);
+      expect(stdout).toContain('adding 3 hooks');
+      const written = JSON.parse(await readFile(join(home, '.claude', 'settings.json'), 'utf8'));
+      expect(Object.keys(written.hooks).sort()).toEqual([
+        'SessionStart',
+        'Stop',
+        'UserPromptSubmit',
+      ]);
+      // Second run is a no-op.
+      const again = await invoke(
+        ['install', '--client', 'claude-code'],
+        {},
+        {
+          HOME: home,
+          BRAIN_VAULT: root,
+        },
+      );
+      expect(again.stdout).toContain('already installed');
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('--dry-run prints the merged config and writes nothing', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'brain-home-'));
+    try {
+      const { stdout } = await invoke(
+        ['install', '--client', 'claude-code', '--dry-run'],
+        {},
+        { HOME: home },
+      );
+      expect(stdout).toContain('dry run, not written');
+      await expect(readFile(join(home, '.claude', 'settings.json'), 'utf8')).rejects.toThrow();
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('exits non-zero for a client it cannot install, since a person is reading', async () => {
+    const { code, stderr } = await invoke(['install', '--client', 'codex'], {}, { HOME: '/tmp' });
+    expect(code).toBe(1);
+    expect(stderr).toContain('no known config location');
   });
 });
 

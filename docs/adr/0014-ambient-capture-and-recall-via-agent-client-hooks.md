@@ -1,6 +1,6 @@
 # 0014. Keep the vault current from agent-client hooks that inject `RULES.md` and let the live agent write
 
-**Status:** proposed
+**Status:** accepted
 **Date:** 2026-07-31
 **Deciders:** Muhammad Dadu (owner)
 

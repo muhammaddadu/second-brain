@@ -62,6 +62,19 @@ it('sends standing instructions to the client on connect (E13 / ADR 0014)', () =
   expect(client.getInstructions()).toBe(MCP_INSTRUCTIONS);
 });
 
+it('states when to reach for each tool, not just what it does (E13 / ADR 0014)', async () => {
+  // A capability description does not change behaviour; a trigger condition does. Every write tool
+  // must point at the rules, and search must say when to search — that is what makes the vault get
+  // used without the owner asking.
+  const { tools } = await client.listTools();
+  const byName = new Map(tools.map((t) => [t.name, t.description ?? '']));
+  for (const write of ['create_note', 'update_note', 'move_note']) {
+    expect(byName.get(write), write).toMatch(/read the vault rules first/i);
+  }
+  expect(byName.get('search')).toMatch(/before asking them to repeat themselves/i);
+  expect(byName.get('get_rules')).toMatch(/call this before/i);
+});
+
 it('lists every registered tool', async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();

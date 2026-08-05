@@ -62,3 +62,31 @@ claude mcp add second-brain -- node packages/mcp/dist/index.js --vault /path/to/
 - Metadata lives in the same keys in both (`title`, `tags`, `created`, `updated`, `properties`) — frontmatter in Markdown notes, `meta` in JSON notes. Unknown keys are preserved in both.
 
 **Concurrency (operator note):** headless `update_note` replaces the note body directly — it does **not** use the editor's compare-and-swap guard (an agent has no `baseHash` to compare). Writes are still atomic (no torn files, [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)), but if the desktop app and an agent edit the *same note* at the same instant, the later write wins for that note (the app side surfaces this via its live watcher + conflict banner; the agent side does not). In practice agents and the human rarely edit the identical note simultaneously; if you script bulk agent edits while actively editing in the app, expect last-writer-wins per note. Read-modify-write on the freshest content to minimise the window.
+
+## Ambient surface — `brain-hook` (shipped)
+
+Everything above is a *capability*: an agent can reach the vault. The ambient surface is what makes it *happen* without the owner asking ([PRD §3.9](../product/prd.md#39-ambient-operation), rationale in [ADR 0014](../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md), scope in [E13](../product/epics/E13-ambient-capture-and-recall.md)).
+
+Install it into your agent client, then restart the client:
+
+```bash
+brain-hook install --client claude-code --vault /path/to/vault
+```
+
+Add `--dry-run` to see the merged config without writing it. The command is idempotent, preserves any hooks you already have, and refuses to rewrite a config file it cannot parse. **Hooks load at session start, so nothing changes until the client restarts.**
+
+What it does, per lifecycle moment:
+
+| Moment | Behaviour |
+|--------|-----------|
+| Session start | Injects the standing vault policy plus your `RULES.md`, so an agent knows the rules before its first write — even if it never calls a vault tool. |
+| Prompt submit | Searches the vault with terms drawn from your prompt and injects matching notes, bounded to a few notes and ~1.8k characters. An over-budget note is dropped whole, never truncated. |
+| Stop | If the session actually did something, blocks the agent from finishing with a directive to file what it learned, carrying your `RULES.md`. Sessions that established nothing are left alone entirely. |
+
+Three things worth knowing:
+
+- **`RULES.md` is the only policy surface.** It is read at hook time, so editing it changes capture behaviour with no rebuild and no restart. State what must *not* be captured there too — the hook has no separate exclusion list.
+- **Captures write directly into your vault**, including appends to notes you wrote, with no review queue. Recoverability is trash + atomic write-then-rename ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)); the concurrency note above applies.
+- **Support is per client and per half.** Claude Code gets capture and recall. Cursor gets **capture only** — its prompt-injection path is reported to discard modifications, so wiring recall there would install something that looks active and never steers. Codex works as a hook (`brain-hook stop --client codex`) but has no verified config shape, so `install` deliberately refuses it rather than guessing; wire it by hand.
+
+A hook never fails your session: unrecognised payloads, missing transcripts, and internal errors all resolve to "emit nothing", and the process always exits 0.
