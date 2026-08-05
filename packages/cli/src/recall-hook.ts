@@ -8,11 +8,13 @@
  *
  * [ADR 0014]: ../../../docs/adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md
  */
+
 import {
   DEFAULT_RECALL_BUDGET,
   embeddingAdapterFromEnv,
   hybridSearch,
   indexPath,
+  isRecallWorthwhile,
   loadVault,
   openSearchIndex,
   type RecallBudget,
@@ -23,12 +25,7 @@ import {
   SNIPPET_OPEN,
   syncIndex,
 } from '@brain/core';
-
-/**
- * A prompt shorter than this is not a retrieval query — "yes", "go on", "thanks". Searching on them
- * returns noise, and injecting noise on every turn is how the owner learns to distrust recall.
- */
-const MIN_PROMPT_CHARS = 12;
+import { isRecallSyncDue, markRecallSynced } from '@brain/core/ambient-runtime';
 
 /** Ask for more hits than the budget will render, since some get dropped for length. */
 const SEARCH_LIMIT = 10;
@@ -50,15 +47,21 @@ export async function recallForPrompt(
   env: NodeJS.ProcessEnv,
   budget: RecallBudget = DEFAULT_RECALL_BUDGET,
 ): Promise<string | null> {
-  if (prompt.trim().length < MIN_PROMPT_CHARS) return null;
+  // Whether the prompt is worth searching is core's rule (isRecallWorthwhile); the caller gates on
+  // it before importing this module, and it is re-checked here so a direct caller cannot bypass it.
+  if (!isRecallWorthwhile(prompt)) return null;
 
   let index: ReturnType<typeof openSearchIndex> | null = null;
   try {
     const vault = await loadVault(vaultRoot);
     index = openSearchIndex(indexPath(vault));
-    // Keep the index current, exactly as `brain search` does — a stale index would silently recall
-    // yesterday's vault.
-    await syncIndex(vault, index);
+    // Keep the index current — but throttled. A no-op syncIndex costs ~110 ms on a 1000-note vault
+    // against ~6 ms for the search, and this runs before the owner's prompt reaches the agent. Skipping
+    // it outright would leave capture-written notes unindexed forever, so it runs at most once per TTL.
+    if (await isRecallSyncDue(vaultRoot)) {
+      await syncIndex(vault, index);
+      await markRecallSynced(vaultRoot);
+    }
     // Semantic search only when the owner configured a provider; keyword-only otherwise, which keeps
     // recall working offline and adds no egress (PRD §4.1).
     const provider = await embeddingAdapterFromEnv(env);

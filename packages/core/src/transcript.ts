@@ -34,6 +34,14 @@ const MAX_FIELD_CHARS = 300;
 /** Cap on entries per category — a long session must not produce an unbounded directive. */
 const MAX_ENTRIES = 40;
 
+/**
+ * Lines longer than this are skipped without parsing. Real transcripts carry multi-megabyte
+ * `tool_result` and image entries, and `JSON.parse` on them costs real time and memory for data this
+ * module never reads (only user text and tool *inputs* are collected). Generous enough that an
+ * ordinary assistant turn — even one writing a large file — is still parsed.
+ */
+const MAX_LINE_BYTES = 1_000_000;
+
 /** Collapse whitespace and clip, so a skeleton line is always one readable line. */
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
@@ -143,6 +151,9 @@ function isToolResult(content: unknown): boolean {
 export function sessionSkeleton(jsonl: string): SessionSkeleton {
   const skeleton: SessionSkeleton = { prompts: [], files: [], commands: [] };
   for (const line of jsonl.split('\n')) {
+    // Length check before parse: skipping one oversized `tool_result` is far cheaper than parsing it,
+    // and this module would discard it anyway.
+    if (line.length > MAX_LINE_BYTES) continue;
     const trimmed = line.trim();
     if (!trimmed) continue;
     let parsed: unknown;

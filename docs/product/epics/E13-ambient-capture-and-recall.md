@@ -29,6 +29,26 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 | Codex | per client docs | works via subcommand | not wired | **Payload shape unverified.** No event table shipped: the kind comes from the subcommand, so a real payload naming its event differently still works, but nothing here is confirmed against a live Codex invocation. |
 | Cursor | `.cursor/hooks.json` (1.7+) | `stop` ✅ tested | **at risk** — `beforeSubmitPrompt` modifications reported to be silently discarded; CLI reported not to emit all configured events | If recall is undeliverable, publish Cursor as **capture-only**. Do not paper over it. |
 
+## Measured cost
+
+Every hook runs inside the owner's session, so these are latencies they feel. Measured end-to-end on the built binary (`node` baseline ~29 ms, subtract it for our own work), against a 300-note vault and a 19 MB transcript:
+
+| Path | Before | After | What changed |
+|------|--------|-------|--------------|
+| `session-start` | 277 ms | **39 ms** | barrel no longer pulls BlockNote |
+| `stop` (19 MB transcript) | 284 ms | **46 ms** | bounded 4 MB tail read + skip oversized lines |
+| `user-prompt`, first of a session | 1198 ms | **403 ms** | includes the one index sync |
+| `user-prompt`, subsequent | 781 ms | **154 ms** | sync throttled to once per minute |
+| `user-prompt`, too short to search | 715 ms | **39 ms** | pure gate runs *before* the dynamic import |
+
+Three fixes, each guarded by a test:
+
+1. **BlockNote's converter is imported lazily** (`markdown.ts`). It cost ~400 ms and a static import made *every* headless invocation pay it — `brain` for a plain read, `brain-mcp` at startup, and recall, where it dominated everything. Barrel import: **424 ms → 38 ms**. Both exported functions were already async, so deferring is free.
+2. **Capture tail-reads the transcript** (4 MB window). A real 50 MB / 9.8k-line session took ~190 ms and pushed the process to ~330 MB RSS on *every* stop; now ~16 ms and bounded memory. 4 MB is the measured knee — see `ambient-runtime.ts`.
+3. **Prompt-time index sync is throttled** to once a minute. `syncIndex` costs ~110 ms on a 1000-note vault even when nothing changed, versus ~6 ms for the search itself. Dropping it outright would leave capture-written notes unindexed forever, so it is throttled rather than removed; a note may take up to a minute to become recallable.
+
+Guarded by `ambient-perf.test.ts` (core) and `recall-perf.test.ts` (CLI). The regression assertions are comparative or generously bounded, so they catch a change in *kind* — an O(file-size) read returning, a per-prompt full-vault scan — without failing on a slow runner.
+
 ## Acceptance criteria
 
 ### Functional — capture (phase 1)
@@ -64,7 +84,8 @@ Support is per client **and per half**. Fill this in from tests, not from vendor
 - [ ] Claude Code salience gate compared against a `"type":"prompt"` hook; the cheaper mechanism wins and the comparison is recorded.
 - [x] Install command is idempotent, reports the config diff it applied, **and states that hooks load at session start so a client restart is required** before the change takes effect. — `hook-install.ts` (pure `planHookInstall` + explicit apply, `--dry-run`); `hook-install.test.ts` (9 tests), `run-hook.test.ts`
 - [x] Install preserves other tools' hooks and refuses to rewrite a config it cannot parse. — `hook-install.test.ts`
-- [x] Lint / typecheck / unit tests / build pass for touched packages. — 384 tests green; lint clean; 0 type errors
+- [x] Lint / typecheck / unit tests / build pass for touched packages. — 403 tests green; lint clean; 0 type errors
+- [x] Every hook path is measured, not assumed, and each optimisation is guarded by a test — see **Measured cost** above. — `ambient-perf.test.ts`, `recall-perf.test.ts`
 
 ### E2E validation
 

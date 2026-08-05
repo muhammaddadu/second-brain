@@ -16,3 +16,6 @@ fastlane/report.xml
 fastlane/README.md
 vendor/bundle/
 .bundle/
+
+# Per-developer agent-tool caches (Serena project config, language-server state) — local, not shared
+.serena/

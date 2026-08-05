@@ -13,6 +13,7 @@ export {
 export {
   captureDirective,
   DEFAULT_RECALL_BUDGET,
+  isRecallWorthwhile,
   MCP_INSTRUCTIONS,
   promptSearchTerms,
   type RecallBudget,

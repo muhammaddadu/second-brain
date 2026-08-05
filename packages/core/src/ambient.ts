@@ -122,6 +122,23 @@ export function promptSearchTerms(prompt: string, max = MAX_QUERY_TERMS): string
 }
 
 /**
+ * A prompt shorter than this is not a retrieval query — "ok", "go on", "thanks". Searching on them
+ * returns noise, and injecting noise on every turn is how the owner learns to distrust recall.
+ */
+const MIN_RECALL_PROMPT_CHARS = 12;
+
+/**
+ * Whether a prompt is worth searching the vault for at all. **Pure and cheap by design:** the hook
+ * entrypoint calls this *before* dynamically importing the recall machinery, so a short or
+ * all-stopword prompt never pays to load the search index or the Markdown converter — measured at
+ * ~400 ms of import that would otherwise be spent to discover there was nothing to do.
+ */
+export function isRecallWorthwhile(prompt: string): boolean {
+  if (prompt.trim().length < MIN_RECALL_PROMPT_CHARS) return false;
+  return promptSearchTerms(prompt).length > 0;
+}
+
+/**
  * The progressively-relaxed queries to try for one prompt, strictest first. Because the index ANDs
  * terms, a four-term query is a narrow filter; dropping the least distinctive term widens it. Stop at
  * the first query that returns hits.

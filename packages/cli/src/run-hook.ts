@@ -17,6 +17,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isRecallWorthwhile } from '@brain/core/ambient';
 import {
   decideHookOutcome,
   nodeAmbientDeps,
@@ -186,7 +187,10 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
       parsed.kind === 'user-prompt' &&
       vaultRoot &&
       parsed.userPrompt &&
-      supportsInjection(parsed.client)
+      supportsInjection(parsed.client) &&
+      // Cheap, pure gate *before* the import: loading the recall machinery costs ~400 ms, and a
+      // short or all-stopword prompt would pay it only to find there was nothing to search for.
+      isRecallWorthwhile(parsed.userPrompt)
     ) {
       const { recallForPrompt } = await import('./recall-hook.js');
       const context = await recallForPrompt(vaultRoot, parsed.userPrompt, io.env);

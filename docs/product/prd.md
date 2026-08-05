@@ -93,7 +93,7 @@ Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationa
 
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.
 - **§4.2 Data safety.** Files are the single source of truth; deletes are recoverable; no data lives only in the index or app state.
-- **§4.3 Performance.** Vaults of several thousand notes stay responsive: tree navigation and note open feel instant; search returns in well under a second. (Numbers to be firmed up when E4 lands.)
+- **§4.3 Performance.** Vaults of several thousand notes stay responsive: tree navigation and note open feel instant; search returns in well under a second. (Numbers to be firmed up when E4 lands.) **Ambient paths (§3.9) are held to a tighter bar**, because they run inside the owner's agent session on every prompt or stop rather than on an action they took: each must cost tens of milliseconds, not hundreds, and must be bounded independently of transcript size and vault size. Measured figures and their guards live in [E13](epics/E13-ambient-capture-and-recall.md#measured-cost).
 - **§4.4 Longevity.** No lock-in: uninstalling the app loses nothing but the UI. Note files are a documented format (JSON envelope or Markdown + frontmatter), whole-vault Markdown export is a supported, tested operation, and format conversion works both ways — the escape hatch must always work. A Markdown-powered vault is already its own escape hatch.
 
 ## §5 Out of scope (v1)
