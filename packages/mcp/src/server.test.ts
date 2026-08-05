@@ -3,24 +3,40 @@
  * canonical flow against a fixture vault with rules — fetch rules → search for placement → update
  * an existing note and create a new one where the rules mandate — asserting on the resulting files.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   importMarkdownAsNote,
   initVault,
   MCP_INSTRUCTIONS,
+  markdownToBlocks,
   openVault,
   readNote,
+  TRASH_DIRNAME,
+  updateNoteBlocks,
   writeRules,
 } from '@brain/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createVaultServer } from './server.js';
 
 let root: string;
 let client: Client;
+
+/** Every file currently sitting in the vault trash, recursively (flattened names). */
+async function listTrashedNames(vaultRoot: string): Promise<string[]> {
+  const names: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) await walk(join(dir, entry.name));
+      else names.push(entry.name);
+    }
+  };
+  await walk(join(vaultRoot, '.brain', TRASH_DIRNAME)).catch(() => {});
+  return names;
+}
 
 /** Call a tool and return its text payload (throws on tool error). */
 async function call(name: string, args: Record<string, unknown> = {}): Promise<string> {
@@ -141,6 +157,57 @@ it('runs the canonical flow: rules → search → update existing → create per
   // The file really exists on disk where the rules said.
   const raw = await readFile(join(root, 'Journal/2026-07-09.note.json'), 'utf8');
   expect(JSON.parse(raw).version).toBe(1);
+});
+
+/**
+ * E13's accepted risk, pinned. Ambient capture files notes through this surface, so the safety net for
+ * an unattended write is whatever `update_note` actually provides — which is **not** the E3 conflict
+ * guard: that is `updateNoteBlocksGuarded`, wired only to the desktop editor's IPC, and an agent has
+ * no `baseHash` to offer it. These tests document the real behaviour so it cannot change silently, and
+ * so the ADR's safety claim is measured against something executable.
+ */
+describe('what protects an unattended capture write (E13 / ADR 0014)', () => {
+  it('does NOT detect a concurrent external edit — the capture wins, last-writer-wins per note', async () => {
+    const vault = openVault(root);
+    await importMarkdownAsNote(vault, 'Risk/note.note.json', 'original body', { title: 'Risk' });
+
+    // The owner edits the note out of band while an agent is mid-capture — the CLI, a text editor,
+    // or a git pull all land here the same way.
+    await updateNoteBlocks(
+      vault,
+      'Risk/note.note.json',
+      await markdownToBlocks('the owner just wrote this'),
+    );
+    expect(await call('read_note', { path: 'Risk/note.note.json' })).toContain(
+      'the owner just wrote this',
+    );
+
+    // A capture pass updating the same note succeeds and replaces it. No conflict is raised.
+    await call('update_note', { path: 'Risk/note.note.json', content: 'what the agent captured' });
+    const after = await call('read_note', { path: 'Risk/note.note.json' });
+    expect(after).toContain('what the agent captured');
+    expect(after).not.toContain('the owner just wrote this');
+  });
+
+  it('leaves a complete, parseable file behind — writes are atomic, never torn', async () => {
+    // This is the guarantee that *does* hold (ADR 0002): a concurrent read never sees half a note.
+    const vault = openVault(root);
+    await importMarkdownAsNote(vault, 'Risk/atomic.note.json', 'before', { title: 'Atomic' });
+    await call('update_note', { path: 'Risk/atomic.note.json', content: 'after' });
+    const raw = await readFile(join(root, 'Risk/atomic.note.json'), 'utf8');
+    expect(() => JSON.parse(raw)).not.toThrow();
+    expect(JSON.parse(raw).version).toBe(1);
+  });
+
+  it('sends a deleted note to trash, so a wrong capture-driven delete is recoverable', async () => {
+    await call('create_note', { path: 'Risk/doomed.note.json', content: 'delete me' });
+    await call('trash_note', { path: 'Risk/doomed.note.json' });
+    const vault = openVault(root);
+    await expect(readNote(vault, 'Risk/doomed.note.json')).rejects.toThrow();
+    // Recoverable: it is in the vault trash, not gone.
+    const trashed = await listTrashedNames(root);
+    expect(trashed.some((n) => n.includes('doomed'))).toBe(true);
+  });
 });
 
 it('reports tool errors without crashing (e.g. move onto an existing note)', async () => {
