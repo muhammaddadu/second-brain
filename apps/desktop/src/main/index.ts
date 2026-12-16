@@ -85,7 +85,6 @@ import {
   readSettings,
   rememberVault,
   saveSettings,
-  secretStorageAvailable,
   writeSecret,
 } from './config';
 import { useMarkdownWorker } from './markdown-conversion';
@@ -495,7 +494,6 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.hasEmbeddingSecret, (_event, kind: ProviderKind) =>
     Boolean(readConfig().secrets[kind]),
   );
-  ipcMain.handle(IPC.secretStorageAvailable, () => secretStorageAvailable());
   ipcMain.handle(IPC.rebuildIndex, () => requireSearch().call('rebuildIndex'));
   ipcMain.handle(IPC.clearSemanticIndex, () => requireSearch().call('clearSemanticIndex'));
   ipcMain.handle(IPC.indexStats, () => requireSearch().call('indexStats'));

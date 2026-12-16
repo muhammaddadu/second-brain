@@ -157,7 +157,7 @@ describe('decideHookOutcome — capture at stop', () => {
 
 /**
  * The hook path's startup cost is a design constraint, not a nicety (ADR 0014 driver 6): a handler
- * that initialises WASM SQLite runs on every hook invocation and is unusable. Asserted statically by
+ * that initialises SQLite runs on every hook invocation and is unusable. Asserted statically by
  * walking the real import graph, so the guarantee cannot rot behind a convenience import.
  */
 describe('load cost guard', () => {
@@ -167,7 +167,13 @@ describe('load cost guard', () => {
    * their resolved `.ts` filename, not as the `./x.js` specifier — writing them the specifier way
    * made two of these guards silently unmatchable, which the meta-test below caught.
    */
-  const FORBIDDEN = ['node-sqlite3-wasm', '@blocknote/server-util', 'search.ts', 'vault.ts'];
+  const FORBIDDEN = [
+    'node:sqlite',
+    'node-sqlite3-wasm',
+    '@blocknote/server-util',
+    'search.ts',
+    'vault.ts',
+  ];
 
   async function importClosure(entry: string): Promise<Set<string>> {
     const seen = new Set<string>();

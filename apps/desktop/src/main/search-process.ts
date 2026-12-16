@@ -8,7 +8,7 @@ import type {
   VaultApi,
   VaultInfo,
 } from '../shared/ipc';
-import { readSecret, readSettings } from './config';
+import { readConfig, readSecret, readSettings } from './config';
 import workerPath from './search-worker?modulePath';
 
 type SearchApi = Pick<
@@ -110,9 +110,20 @@ export function startSearch(
   });
 
   // Start scanning only once the watcher is attached. Changes during the scan replay afterwards.
-  const opened = ready.then(async () =>
-    send('open', info, join(app.getPath('userData'), 'models'), ...(await providerSettings())),
-  );
+  const opened = ready.then(async () => {
+    if (closed) return;
+    const { settings, secrets } = readConfig();
+    const cache = join(app.getPath('userData'), 'models');
+    const { embedding } = settings;
+    if (embedding.enabled && secrets[embedding.kind]) {
+      // A locked keychain must never hold keyword search or the file watcher hostage.
+      const offline = { ...settings, embedding: { ...embedding, enabled: false } };
+      await send('open', info, cache, offline, {});
+      if (!closed && settingsRevision === 0) void refresh().catch(report);
+    } else {
+      await send('open', info, cache, settings, {});
+    }
+  });
   function report(error: unknown) {
     if (!closed) console.error('Search failed', error);
   }
@@ -121,14 +132,16 @@ export function startSearch(
     await opened;
     return send(...command);
   };
+  async function refresh() {
+    const revision = ++settingsRevision;
+    const args = await providerSettings();
+    await opened;
+    if (!closed && revision === settingsRevision) await send('refresh', ...args).catch(report);
+  }
   return {
     call,
     close,
-    async refresh() {
-      const revision = ++settingsRevision;
-      const args = await providerSettings();
-      if (revision === settingsRevision) await call('refresh', ...args).catch(report);
-    },
+    refresh,
     changed(path: string) {
       if (closed) return;
       paths.add(path);

@@ -95,17 +95,19 @@ export function readConfig(): Config {
   }
 }
 
-export function writeConfig(config: Config): void {
+export function writeConfig(config: Config): boolean {
   try {
     writeFileSync(configPath(), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    return true;
   } catch {
-    // Non-fatal: we just won't persist across launches.
+    return false;
   }
 }
 
 /** Put a vault at the head of the recent list (most-recent-first, capped, de-duplicated). */
 export function rememberVault(vaultPath: string): void {
   const config = readConfig();
+  if (config.recent[0] === vaultPath) return;
   config.recent = [vaultPath, ...config.recent.filter((p) => p !== vaultPath)].slice(0, MAX_RECENT);
   writeConfig(config);
 }
@@ -123,28 +125,32 @@ export function saveSettings(patch: Partial<Settings>): Settings {
 
 // --- Embedding provider secrets (OS keychain via safeStorage; ADR 0008) ------
 
-export function secretStorageAvailable(): Promise<boolean> {
+function secretStorageAvailable(): Promise<boolean> {
   return safeStorage.isAsyncEncryptionAvailable();
 }
 
 /** Decrypt a provider's stored secret, or `{}` if none / the keychain is unavailable. */
 export async function readSecret(kind: ProviderKind): Promise<ProviderSecretInput> {
-  const enc = readConfig().secrets[kind];
-  if (!enc || !(await secretStorageAvailable())) return {};
   try {
-    return JSON.parse(
-      (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result,
-    ) as ProviderSecretInput;
+    return await decryptSecret(kind);
   } catch {
     return {};
   }
+}
+
+async function decryptSecret(kind: ProviderKind): Promise<ProviderSecretInput> {
+  const enc = readConfig().secrets[kind];
+  if (!enc) return {};
+  if (!(await secretStorageAvailable())) throw new Error('Keychain unavailable');
+  const { result } = await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'));
+  return JSON.parse(result);
 }
 
 /**
  * Merge a secret update into a provider's stored secret and persist it. Only non-empty fields
  * overwrite (see {@link mergeProviderSecret}), so multi-field providers (Bedrock) can save one
  * field at a time without dropping the other, and a blank "leave to keep" field never wipes the
- * entry. No-ops when nothing changed or the OS keychain is unavailable.
+ * entry. Checks the keychain only when a secret is needed.
  */
 let writing = Promise.resolve();
 export function writeSecret(kind: ProviderKind, input: ProviderSecretInput): Promise<void> {
@@ -154,11 +160,11 @@ export function writeSecret(kind: ProviderKind, input: ProviderSecretInput): Pro
 }
 
 async function saveSecret(kind: ProviderKind, input: ProviderSecretInput) {
-  if (!(await secretStorageAvailable())) return;
-  const { merged, changed } = mergeProviderSecret(await readSecret(kind), input);
+  if (!(await secretStorageAvailable())) throw new Error('Keychain unavailable');
+  const { merged, changed } = mergeProviderSecret(await decryptSecret(kind), input);
   if (!changed) return;
   const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(merged));
   const config = readConfig();
   config.secrets[kind] = encrypted.toString('base64');
-  writeConfig(config);
+  if (!writeConfig(config)) throw new Error('Could not save encrypted key');
 }

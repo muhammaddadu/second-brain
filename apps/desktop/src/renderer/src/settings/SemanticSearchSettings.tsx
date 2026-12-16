@@ -73,13 +73,6 @@ export function SemanticSearchSettings({
     window.vault.indexStats().then(setStats).catch(console.error);
   }, []);
 
-  useEffect(() => {
-    window.vault
-      .secretStorageAvailable()
-      .then(setKeychainOk)
-      .catch(() => setKeychainOk(false));
-  }, []);
-
   const refreshBuiltinReady = useCallback(() => {
     window.vault
       .builtinModelReady()
@@ -154,8 +147,13 @@ export function SemanticSearchSettings({
     awsAccessKeyId?: string;
     awsSecretAccessKey?: string;
   }) {
-    await window.vault.setEmbeddingSecret(active, fields);
-    setSecretSet(await window.vault.hasEmbeddingSecret(active));
+    try {
+      await window.vault.setEmbeddingSecret(active, fields);
+      setSecretSet(await window.vault.hasEmbeddingSecret(active));
+      setKeychainOk(true);
+    } catch {
+      setKeychainOk(false);
+    }
   }
 
   const locked = downloadPct !== null;
@@ -503,7 +501,7 @@ function ProviderConfigPanel({
 }) {
   const secretNote = keychainOk ? null : (
     <p className="text-accent text-[11px]">
-      Your OS keychain is unavailable, so keys can’t be stored securely — prefer a local provider.
+      Couldn’t save this key. Check your device’s keychain or choose a local model.
     </p>
   );
 

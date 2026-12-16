@@ -166,3 +166,15 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **Why:** Pruning committed several writes per missing file on the main thread. SQLite can reuse a deleted row ID before an in-flight provider returns.
 
 **Fix / Correct approach:** Run reconciliation in the search process and batch pruning with the scan. Clear vectors during rebuilds and verify the text and active provider before saving delayed results. Test both the event loop and the correctness of the refreshed index.
+
+## Test an index downgrade with real data (2026-12-16)
+
+**What went wrong:** The old WebAssembly driver could not reopen a database after Node’s SQLite had written it in WAL mode.
+**Why:** The two drivers shared the schema but their file systems supported different journal modes.
+**Fix / Correct approach:** Use the rollback journal. Close each connection and verify search, embeddings and deletes across a round trip through both engines.
+
+## Opening Settings must not prompt the keychain (2026-12-16)
+
+**What went wrong:** An unsigned Mac build stalled on quit after opening Settings, even without a debugger.
+**Why:** Mounting the provider panel requested keychain availability before anyone needed a stored credential.
+**Fix / Correct approach:** Only access the keychain for a stored secret or an explicit save. Start keyword search independently. Check both ordinary quit and automated shutdown on a packaged build.

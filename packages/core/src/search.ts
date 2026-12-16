@@ -3,13 +3,14 @@
  * (FTS5) retrieval over note text, in `packages/core` so the app, CLI, and MCP query one
  * implementation. The index is *entirely derived* from the note files (ADR 0002 files-first): it can
  * be deleted and rebuilt to reproduce equivalent results, and never holds a fact the files don't.
- * The engine is WASM SQLite (`node-sqlite3-wasm`, ADR 0006) — no native build, portable to a future
- * cloud sync server. Semantic (vector) retrieval rides on the same DB in a later slice.
+ * Use the SQLite bundled with Node on supported runtimes. The portable WASM engine can read
+ * the same derived files when the native handle is closed (ADR 0015).
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import type { SQLInputValue, StatementSync } from 'node:sqlite';
 import {
   cosineSimilarity,
   decodeVector,
@@ -37,9 +38,9 @@ interface SqliteRunResult {
 }
 interface SqliteDatabase {
   exec(sql: string): void;
-  run(sql: string, values?: unknown[]): SqliteRunResult;
-  all(sql: string, values?: unknown[]): Array<Record<string, unknown>>;
-  get(sql: string, values?: unknown[]): Record<string, unknown> | null;
+  run(sql: string, values?: SQLInputValue[]): SqliteRunResult;
+  all(sql: string, values?: SQLInputValue[]): Array<Record<string, unknown>>;
+  get(sql: string, values?: SQLInputValue[]): Record<string, unknown> | null;
   close(): void;
 }
 interface Sqlite3Module {
@@ -73,14 +74,16 @@ export interface IndexEntry {
   text: string;
 }
 
-/** The derived index handle. All methods are synchronous (WASM SQLite); construct via {@link openSearchIndex}. */
+/** The derived index handle. All methods are synchronous (SQLite); construct via {@link openSearchIndex}. */
 export interface SearchIndex {
-  /** Replace a note's index entries (removes any prior ones for the path first). */
+  /** Update a note and retain matching chunks and vectors. */
   upsert(entry: IndexEntry): void;
   /** Drop a note's index entries (for a delete/move-away). */
   remove(path: string): void;
   /** The content hash last indexed for a path, or null if unindexed — drives incremental reindex. */
   storedHash(path: string): string | null;
+  /** Snapshot before a full scan so a late prune cannot erase a concurrent addition. */
+  indexedHashes(): Map<string, string>;
   /** All indexed note paths (for pruning entries whose files are gone). */
   indexedPaths(): string[];
   /** Empty the whole index (used before a full rebuild). */
@@ -161,13 +164,47 @@ function dedupeByPath(ranked: SearchHit[], limit: number): SearchHit[] {
   return hits;
 }
 
-/** Open (creating if needed) the derived index for a vault's `.brain/index.db`. */
-export function openSearchIndex(dbPath: string): SearchIndex {
+/** The SQL strings in this module are fixed. Cache their prepared statements for this handle
+ * so a large vault pays preparation cost once, including the repeated chunk and FTS writes. */
+function connect(path: string, engine: 'builtin' | 'wasm'): SqliteDatabase {
   const require = createRequire(import.meta.url);
-  const { Database } = require('node-sqlite3-wasm') as Sqlite3Module;
-  const db = new Database(dbPath);
+  if (engine === 'wasm') {
+    const { Database }: Sqlite3Module = require('node-sqlite3-wasm');
+    return new Database(path);
+  }
+  const { DatabaseSync }: typeof import('node:sqlite') = require('node:sqlite');
+  const connection = new DatabaseSync(path);
+  const statements = new Map<string, StatementSync>();
+  function statement(sql: string) {
+    const cached = statements.get(sql);
+    if (cached) return cached;
+    const prepared = connection.prepare(sql);
+    statements.set(sql, prepared);
+    return prepared;
+  }
+  return {
+    exec: (sql) => connection.exec(sql),
+    run: (sql, values = []) => statement(sql).run(...values),
+    all: (sql, values = []) => statement(sql).all(...values),
+    get: (sql, values = []) => statement(sql).get(...values) ?? null,
+    close: () => {
+      statements.clear();
+      connection.close();
+    },
+  };
+}
+
+/** Open the derived SQLite index. Alternative runtimes can explicitly select WASM. */
+export function openSearchIndex(
+  dbPath: string,
+  engine: 'builtin' | 'wasm' = 'builtin',
+): SearchIndex {
+  const db = connect(dbPath, engine);
+  // The previous WASM VFS cannot open a WAL database. Use SQLite's rollback journal
+  // to preserve both upgrade and downgrade without re-embedding the vault.
   db.exec(`
-    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 1500;
+    PRAGMA journal_mode = DELETE;
     CREATE TABLE IF NOT EXISTS notes (path TEXT PRIMARY KEY, title TEXT, tags TEXT, hash TEXT);
     CREATE TABLE IF NOT EXISTS chunks (id INTEGER PRIMARY KEY, path TEXT, pos INTEGER, text TEXT);
     CREATE INDEX IF NOT EXISTS chunks_by_path ON chunks (path);
@@ -193,30 +230,64 @@ export function openSearchIndex(dbPath: string): SearchIndex {
     db.run('DELETE FROM notes WHERE path = ?', [path]);
   }
 
+  // Retain each equal passage once, even when an insertion moves it or the note contains
+  // repeated text. The embedding depends only on the passage and model, never its position.
+  function updateChunks(path: string, chunks: string[]) {
+    const previous = new Map<string, Array<{ id: number; pos: number }>>();
+    for (const row of db.all('SELECT id,pos,text FROM chunks WHERE path = ? ORDER BY pos DESC', [
+      path,
+    ])) {
+      if (typeof row.text !== 'string') continue;
+      const matches = previous.get(row.text) ?? [];
+      matches.push({ id: Number(row.id), pos: Number(row.pos) });
+      previous.set(row.text, matches);
+    }
+    chunks.forEach((text, pos) => {
+      const match = previous.get(text)?.pop();
+      if (match) {
+        if (match.pos !== pos) db.run('UPDATE chunks SET pos = ? WHERE id = ?', [pos, match.id]);
+        return;
+      }
+      const { lastInsertRowid } = db.run('INSERT INTO chunks (path, pos, text) VALUES (?, ?, ?)', [
+        path,
+        pos,
+        text,
+      ]);
+      db.run('INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)', [lastInsertRowid, text]);
+    });
+    for (const matches of previous.values()) {
+      for (const { id } of matches) {
+        db.run('DELETE FROM embeddings WHERE chunk_id = ?', [id]);
+        db.run('DELETE FROM chunks_fts WHERE rowid = ?', [id]);
+        db.run('DELETE FROM chunks WHERE id = ?', [id]);
+      }
+    }
+  }
+
   return {
     upsert(entry: IndexEntry): void {
       if (!open) return;
-      remove(entry.path);
-      db.run('INSERT INTO notes (path, title, tags, hash) VALUES (?, ?, ?, ?)', [
-        entry.path,
-        entry.title,
-        entry.tags.join(' '),
-        entry.hash,
-      ]);
-      const chunks = chunkText(entry.text);
-      chunks.forEach((text, pos) => {
-        const { lastInsertRowid } = db.run(
-          'INSERT INTO chunks (path, pos, text) VALUES (?, ?, ?)',
-          [entry.path, pos, text],
-        );
-        db.run('INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)', [lastInsertRowid, text]);
-      });
+      db.run(
+        `INSERT INTO notes (path, title, tags, hash) VALUES (?, ?, ?, ?)
+        ON CONFLICT(path) DO UPDATE SET title = excluded.title, tags = excluded.tags, hash = excluded.hash`,
+        [entry.path, entry.title, entry.tags.join(' '), entry.hash],
+      );
+      updateChunks(entry.path, chunkText(entry.text));
     },
     remove,
     storedHash(path: string): string | null {
       if (!open) return null;
       const row = db.get('SELECT hash FROM notes WHERE path = ?', [path]);
       return row && typeof row.hash === 'string' ? row.hash : null;
+    },
+    indexedHashes() {
+      const hashes = new Map<string, string>();
+      if (open)
+        for (const row of db.all('SELECT path,hash FROM notes')) {
+          if (typeof row.path === 'string' && typeof row.hash === 'string')
+            hashes.set(row.path, row.hash);
+        }
+      return hashes;
     },
     indexedPaths(): string[] {
       if (!open) return [];
@@ -234,7 +305,7 @@ export function openSearchIndex(dbPath: string): SearchIndex {
     transaction(fn: () => Promise<void>): Promise<void> {
       const next = writes.then(async () => {
         if (!open) return;
-        db.exec('BEGIN');
+        db.exec('BEGIN IMMEDIATE');
         try {
           await fn();
           if (open) db.exec('COMMIT');
@@ -422,7 +493,7 @@ export function openSearchIndex(dbPath: string): SearchIndex {
     },
     stats(model?: string): { notes: number; chunks: number; embedded: number } {
       if (!open) return { notes: 0, chunks: 0, embedded: 0 };
-      const num = (sql: string, values?: unknown[]): number => {
+      const num = (sql: string, values?: SQLInputValue[]): number => {
         const row = db.get(sql, values);
         return row && typeof row.n === 'number' ? row.n : 0;
       };
@@ -453,87 +524,129 @@ export function indexPath(vault: Vault): string {
   return join(vault.root, BRAIN_DIR, INDEX_DB);
 }
 
-/**
- * (Re)index one note if its bytes changed since last indexed. Returns true if it (re)indexed, false
- * if the stored hash already matched (incremental skip). A missing/unreadable file is removed.
- */
-export async function reindexNote(
+interface IndexChange {
+  path: string;
+  previous: string | null;
+  entry: IndexEntry | null;
+}
+
+/** Read and hash outside the write lock. Only confirmed deletions drop an existing entry. */
+async function readChange(
   vault: Vault,
-  index: SearchIndex,
-  relPath: string,
-): Promise<boolean> {
+  path: string,
+  previous: string | null,
+): Promise<IndexChange | null> {
   let raw: string;
   try {
-    raw = await readFile(resolveNotePath(vault, relPath), 'utf8');
-  } catch {
-    index.remove(relPath);
-    return false;
+    raw = await readFile(resolveNotePath(vault, path), 'utf8');
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return previous === null ? null : { path, previous, entry: null };
+    }
+    throw error;
   }
   const hash = createHash('sha256').update(raw).digest('hex');
-  if (index.storedHash(relPath) === hash) return false;
-  // Read through the note's own format — a vault may hold both (ADR 0013) — via the *cheap* path:
-  // the index only needs title, tags, and text, never the block document. The raw bytes are still
-  // what's hashed, so the incremental skip stays format-independent.
-  const { meta, text } = await noteFormatForPath(relPath).readText(raw);
-  index.upsert({
-    path: relPath,
-    title: noteTitle(relPath, meta.title),
-    tags: Array.isArray(meta.tags) ? meta.tags.filter((t) => typeof t === 'string') : [],
-    hash,
-    text,
-  });
+  if (previous === hash) return null;
+  const { meta, text } = await noteFormatForPath(path).readText(raw);
+  return {
+    path,
+    previous,
+    entry: {
+      path,
+      title: noteTitle(path, meta.title),
+      tags: Array.isArray(meta.tags) ? meta.tags.filter((t) => typeof t === 'string') : [],
+      hash,
+      text,
+    },
+  };
+}
+
+function applyChange(index: SearchIndex, change: IndexChange): boolean {
+  // A different process may already have indexed a newer revision while we were reading.
+  if (index.storedHash(change.path) !== change.previous) return false;
+  if (!change.entry) {
+    index.remove(change.path);
+    return false;
+  }
+  index.upsert(change.entry);
   return true;
 }
 
-/** Every note path in the vault, depth-first (the shared tree walk). */
-async function vaultNotePaths(vault: Vault): Promise<string[]> {
-  return collectNotePaths(await listTree(vault.root));
+/** Update one note and report whether its content was reindexed. */
+export async function reindexNote(
+  vault: Vault,
+  index: SearchIndex,
+  path: string,
+): Promise<boolean> {
+  const change = await readChange(vault, path, index.storedHash(path));
+  if (!change) return false;
+  let updated = false;
+  await index.transaction(async () => {
+    updated = applyChange(index, change);
+  });
+  return updated;
 }
 
-/** Reindex one note, swallowing (logging) a single bad note so it can't abort a whole-vault pass. */
-async function reindexSafely(vault: Vault, index: SearchIndex, relPath: string): Promise<void> {
+async function readSafely(vault: Vault, path: string, previous: string | null) {
   try {
-    await reindexNote(vault, index, relPath);
+    return await readChange(vault, path, previous);
   } catch (error) {
-    // A malformed/corrupt note file must not leave the rest of the vault unsearchable.
-    console.error(`failed to index ${relPath}:`, error);
+    // A malformed note must not prevent the rest of the vault from becoming searchable.
+    console.error(`failed to index ${path}:`, error);
+    return null;
   }
 }
 
-/** Fully rebuild the index from the note files — proves the index is derived (delete + rebuild). */
+/** A deliberate full rebuild is atomic. Ordinary startup uses incremental sync instead. */
 export async function rebuildIndex(vault: Vault, index: SearchIndex): Promise<void> {
-  const paths = await vaultNotePaths(vault);
+  const paths = collectNotePaths(await listTree(vault.root));
   await index.transaction(async () => {
     index.clear();
     for (const path of paths) {
       if (!index.isOpen()) return;
-      await reindexSafely(vault, index, path);
+      const change = await readSafely(vault, path, null);
+      if (change?.entry) index.upsert(change.entry);
     }
   });
 }
 
-/**
- * Reconcile the entire vault on open, or just a batch of watcher paths. Read the final state
- * from disk so a delete followed by a recreate cannot leave the note missing. Prune offline
- * deletions inside the same transaction to avoid several synchronous commits per missing file.
- */
+// Bound memory and lock time during the first import. A steady-state sync takes no write lock.
+const INDEX_BATCH = 128;
+
+/** Reconcile files on open or just the final state of a batch of watcher paths. */
 export async function syncIndex(
   vault: Vault,
   index: SearchIndex,
   changedPaths?: readonly string[],
 ): Promise<void> {
-  const paths = new Set(changedPaths ?? (await vaultNotePaths(vault)));
-  await index.transaction(async () => {
-    for (const path of paths) {
-      if (!index.isOpen()) return;
-      await reindexSafely(vault, index, path);
+  const snapshot = changedPaths ? null : index.indexedHashes();
+  const paths = new Set(changedPaths ?? collectNotePaths(await listTree(vault.root)));
+  const changes: IndexChange[] = [];
+  async function flush() {
+    if (changes.length === 0) return;
+    await index.transaction(async () => {
+      for (const change of changes) applyChange(index, change);
+    });
+    changes.length = 0;
+  }
+  for (const path of paths) {
+    if (!index.isOpen()) return;
+    const previous = snapshot ? (snapshot.get(path) ?? null) : index.storedHash(path);
+    const change = await readSafely(vault, path, previous);
+    if (change) changes.push(change);
+    if (changes.length >= INDEX_BATCH) await flush();
+  }
+  // Prune by path, never by opening a file that the vault walk excluded (such as a symlink).
+  if (snapshot)
+    for (const [path, previous] of snapshot) {
+      if (!paths.has(path)) changes.push({ path, previous, entry: null });
+      if (changes.length >= INDEX_BATCH) await flush();
     }
-    if (!changedPaths) {
-      for (const path of index.indexedPaths()) {
-        if (!paths.has(path)) index.remove(path);
-      }
-    }
-  });
+  await flush();
 }
 
 /** Progress of the (async, network) embedding pass. */
@@ -556,7 +669,7 @@ function yieldToEventLoop(): Promise<void> {
  * (vault switch). Throws if the provider fails, so the caller can surface it.
  *
  * Keep the host responsive, including the desktop search process:
- * - Each page's writes go in **one transaction**. Storing vectors one at a time means a WAL commit
+ * - Each page's writes go in **one transaction**. Storing vectors one at a time means a commit
  *   and fsync per chunk: measured at 26 s for 521 chunks with an instant embedder — i.e. the write
  *   path, not inference, was the cost, and the app appeared hung (see LEARNINGS).
  * - The loop **yields between pages**, and page size respects the provider's own batch limit, so

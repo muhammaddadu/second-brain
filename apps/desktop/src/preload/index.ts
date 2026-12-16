@@ -112,7 +112,6 @@ const vault: VaultApi = {
   testProvider: () => ipcRenderer.invoke(IPC.testProvider),
   setEmbeddingSecret: (kind, secret) => ipcRenderer.invoke(IPC.setEmbeddingSecret, kind, secret),
   hasEmbeddingSecret: (kind) => ipcRenderer.invoke(IPC.hasEmbeddingSecret, kind),
-  secretStorageAvailable: () => ipcRenderer.invoke(IPC.secretStorageAvailable),
   rebuildIndex: () => ipcRenderer.invoke(IPC.rebuildIndex),
   clearSemanticIndex: () => ipcRenderer.invoke(IPC.clearSemanticIndex),
   indexStats: () => ipcRenderer.invoke(IPC.indexStats),

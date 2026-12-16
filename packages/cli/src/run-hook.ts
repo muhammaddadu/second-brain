@@ -2,7 +2,7 @@
  * The `brain-hook` runner (E13, [ADR 0014]) — the agent-client hook surface, kept as a *separate*
  * entrypoint from `brain` on purpose: a hook runs on the client's schedule, several times a session,
  * so its startup cost is paid on the owner's latency. It therefore imports core only by its
- * side-effect-free subpaths, never the `@brain/core` barrel, which pulls in WASM SQLite and
+ * side-effect-free subpaths, never the `@brain/core` barrel, which pulls in SQLite and
  * BlockNote's converter. `ambient-runtime.test.ts` guards that boundary statically.
  *
  * Two invariants, both because this code runs inside the owner's session:

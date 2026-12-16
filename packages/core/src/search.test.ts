@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFile, stat } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmbeddingProvider } from './embeddings.js';
 import {
   blocksToText,
@@ -149,6 +149,76 @@ describe('search index (FTS)', () => {
     expect(index.search('vault core')).toEqual([]); // old text gone
   });
 
+  it('leaves the index untouched across reopens, duplicate watcher events and searches', async () => {
+    await syncIndex(vault, index);
+    await embedPending(index, fakeProvider);
+    const path = indexPath(vault);
+    index.close();
+    const before = await stat(path, { bigint: true });
+    index = openSearchIndex(path);
+    const writes = vi.spyOn(index, 'transaction');
+    await syncIndex(vault, index);
+    const note = 'Journal/2026-07-07.note.json';
+    await syncIndex(vault, index, [note, note]);
+    expect(index.search('vault core')).toHaveLength(1);
+    await embedPending(index, fakeProvider);
+    expect(writes).not.toHaveBeenCalled();
+    expect((await stat(path, { bigint: true })).mtimeNs).toEqual(before.mtimeNs);
+  });
+
+  it('does not overwrite a newer revision committed by a second process during a scan', async () => {
+    const path = 'Journal/2026-07-07.note.json';
+    const other = openSearchIndex(indexPath(vault));
+    const commit = index.transaction;
+    try {
+      vi.spyOn(index, 'transaction').mockImplementationOnce(async (fn) => {
+        await updateNoteBlocks(vault, path, [
+          { type: 'paragraph', content: [{ type: 'text', text: 'laterrevision', styles: {} }] },
+        ]);
+        await syncIndex(vault, other, [path]);
+        await commit(fn);
+      });
+      await syncIndex(vault, index);
+      expect(index.search('laterrevision')[0]?.path).toBe(path);
+      expect(index.search('vault core')).toEqual([]);
+    } finally {
+      other.close();
+    }
+  });
+
+  it('keeps vectors for retained passages across tag edits, reordering and duplicate removal', async () => {
+    const path = 'large.md';
+    const passage = (word: string) => word.padEnd(850, 'x');
+    const reef = passage('reef');
+    const peak = passage('peak');
+    const save = (tags: string[], parts: string[]) =>
+      index.transaction(async () => {
+        index.upsert({
+          path,
+          title: 'Sample',
+          tags,
+          hash: JSON.stringify([tags, parts]),
+          text: parts.join('\n'),
+        });
+      });
+    await save([], [reef, peak, reef]);
+    await embedPending(index, fakeProvider);
+    await save(['tag'], [reef, peak, reef]);
+    expect(index.stats()).toEqual({ notes: 1, chunks: 3, embedded: 3 });
+    expect(index.graphNotes()[0]?.tags).toEqual(['tag']);
+    await save([], [peak, reef, passage('storm')]);
+    expect(index.stats()).toEqual({ notes: 1, chunks: 3, embedded: 2 });
+    expect(index.pendingChunks(fakeProvider.model, 10).map((c) => c.text)).toEqual([
+      passage('storm'),
+    ]);
+    await save([], [peak]);
+    expect(index.search('reef')).toEqual([]);
+    expect(index.search('peak')).toHaveLength(1);
+    expect(index.stats()).toEqual({ notes: 1, chunks: 1, embedded: 1 });
+    await save([], []);
+    expect(index.stats()).toEqual({ notes: 1, chunks: 0, embedded: 0 });
+  });
+
   it('wraps matched terms in private-use markers, leaving literal brackets intact', async () => {
     await createNote(vault, 'Code/arr.note.json', { title: 'Arr', blocks: [] });
     await updateNoteBlocks(vault, 'Code/arr.note.json', [
@@ -264,6 +334,27 @@ describe('semantic + hybrid search (embeddings, ADR 0007)', () => {
     await embedPending(index, fakeProvider, (p) => progress.push(p.done));
     expect(index.pendingCount(fakeProvider.model)).toBe(0);
     expect(progress.at(-1)).toBeGreaterThan(0);
+  });
+
+  it('opens a legacy WASM index with built-in SQLite and preserves vectors across rollback', async () => {
+    index.close();
+    const path = indexPath(vault);
+    index = openSearchIndex(path, 'wasm');
+    await rebuildIndex(vault, index);
+    await embedPending(index, fakeProvider);
+    const before = index.stats();
+    index.close();
+    index = openSearchIndex(path);
+    expect(index.stats()).toEqual(before);
+    expect(index.search('summit')[0]?.path).toBe('Nature/ridge.note.json');
+    expect(index.pendingCount(fakeProvider.model)).toBe(0);
+    await index.transaction(async () => index.remove('Nature/ridge.note.json'));
+    index.close();
+    index = openSearchIndex(path, 'wasm');
+    expect(index.search('summit')).toEqual([]);
+    expect(index.semanticHits([1, 0, 0], fakeProvider.model)[0]?.path).toBe(
+      'Nature/reef.note.json',
+    );
   });
 
   it('rebuilding clears vectors even when SQLite reuses the chunk ids', async () => {

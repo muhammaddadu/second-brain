@@ -49,7 +49,7 @@ graph TD
 
 ## Concurrency
 
-Multiple processes (app + agent via CLI/MCP) can touch the vault at once. The mechanism is **atomic write-then-rename with watcher-driven refresh, and SQLite in WAL mode** — decided in E0, rationale in [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md). Each note write goes to a same-directory temp file, is fsync'd, then renamed over the target (atomic → no torn reads); every surface watches the vault and refreshes its view on change; the index runs WAL for safe multi-process access. This primitive guarantees the integrity of each write and records a content hash so a concurrent edit is *detectable*; the never-clobber policy (surface both versions, lose neither) is E3's conflict guard — **implemented**: core `watchVault` + a guarded compare-and-swap save (`updateNoteBlocksGuarded`), with the desktop editor showing Reload / Keep-mine. Advisory locking and a single-writer daemon were considered and rejected — see the ADR.
+The desktop app and coding agents can edit the same vault. Core writes each note to a temporary file in the same directory, flushes it, then renames it over the target. The watcher reports changes. The editor checks the content hash before saving and offers to reload or keep your version if the file has changed ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)). The search process, CLI and MCP coordinate index updates through short SQLite transactions and a rollback journal ([ADR 0015](../adr/0015-built-in-sqlite.md)).
 
 ## What doesn't exist here
 

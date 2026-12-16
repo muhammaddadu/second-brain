@@ -124,7 +124,9 @@ test('a stalled provider does not hold up file changes or keyword search, and re
       )
       .toBe('sample.md');
     await page.getByTestId('search-button').click();
-    await page.getByTestId('search-input').fill('secondrevision');
+    const input = page.getByTestId('search-input');
+    await input.pressSequentially('secondrevision', { delay: 10 });
+    await expect(input).toHaveValue('secondrevision');
     await expect(page.getByRole('dialog').getByText('sample', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.vault.pauseIndexing(true));

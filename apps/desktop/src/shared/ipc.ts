@@ -86,7 +86,6 @@ export const IPC = {
   testProvider: 'embed:test-provider',
   setEmbeddingSecret: 'embed:set-secret',
   hasEmbeddingSecret: 'embed:has-secret',
-  secretStorageAvailable: 'embed:secret-storage-available',
   rebuildIndex: 'embed:rebuild-index',
   clearSemanticIndex: 'embed:clear-semantic',
   indexStats: 'embed:index-stats',
@@ -414,8 +413,6 @@ export interface VaultApi {
   setEmbeddingSecret(kind: ProviderKind, secret: ProviderSecretInput): Promise<void>;
   /** Whether a secret is stored for a provider (without revealing it). */
   hasEmbeddingSecret(kind: ProviderKind): Promise<boolean>;
-  /** Whether the OS keychain is available for storing secrets. */
-  secretStorageAvailable(): Promise<boolean>;
   /** Rebuild the whole index from files (keyword + re-embed) — proves it's derived. */
   rebuildIndex(): Promise<void>;
   /** Drop all vectors (keeps keyword search); used before a model change or to reclaim space. */

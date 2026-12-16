@@ -204,22 +204,15 @@ Projects/                     # a database folder
 
 - **Schema (`database.json`)** — documented, deterministically serialized JSON: an array of **property definitions** `{ id, name, type, options? }` (`type` ∈ `text | number | select | multiSelect | date | checkbox | url`; stable `id` so renaming a property never rewrites rows) plus saved **views** `{ name, type: "table" | "board", … }`. Views are presentation, not data.
 - **Row values live in note metadata** — a row's typed values sit under `meta.properties` keyed by property id, alongside the v1 `meta` keys; the note body is the row's page content. In a Markdown-format row this is the frontmatter `properties` map (same keys, YAML-typed) — a database folder works the same in either format. Because a row *is* a note, the editor, hybrid search, Markdown export, watcher, and every agent/CLI/MCP tool operate on rows unchanged.
-- **Bulk index writes go in one transaction** — the keyword passes *and* the embedding pass. Storing
-  vectors one at a time means a WAL commit per chunk, which is slow enough to look like a hang on a
-  vault of a few hundred notes (see `LEARNINGS.md`). Guarded by a regression test.
-- **Derived views read notes cheaply.** Indexing and the vault-wide link scan need only title, tags,
-  and plain text, so they use the format registry's `readText` — for a Markdown note that is YAML +
-  a regex strip, never a Markdown→blocks conversion. Both paths read *every* note in the vault (the
-  link scan runs on each note open, for backlinks), so this is a correctness-of-experience property,
-  not a micro-optimisation: doing it the expensive way blocked the Electron main process for seconds
-  on a large vault. Guarded by a perf test.
+- **Index writes are batched.** A regular sync commits up to 128 changed notes at once. The embedding pass commits one page at a time. Unchanged text keeps its vector when metadata or paragraph order changes.
+- **Indexing and link scans** use the format registry’s lightweight `readText` method. The desktop search process caches the link snapshot between changes.
 - **Values are not authoritative in the index** — the derived index *caches* `meta.properties` so table/board views render fast, but the files remain the source of truth (rebuildable).
 - **Markdown export** renders a row's properties as a small header block above its body, so exported rows stay readable with the app gone.
 - Relations (row-to-row links) and rollups are deferred; they share the link graph explored by the search graph (§ below) and need their own design.
 
 ## Index schema (derived)
 
-SQLite database at `.brain/index.db`, WAL mode, on WASM SQLite (`node-sqlite3-wasm`, [ADR 0006](../adr/0006-wasm-sqlite-for-derived-index.md)). Entirely derived — deleting it and rebuilding reproduces equivalent search results (an E4 acceptance criterion, proven by test). Owned by `packages/core` (`openSearchIndex`, `reindexNote`, `syncIndex`, `rebuildIndex`, `search`).
+Core opens `.brain/index.db` with Node’s SQLite and a rollback journal ([ADR 0015](../adr/0015-built-in-sqlite.md)). The files contain everything needed to rebuild it. A normal restart checks file hashes and only starts a write transaction if something changed.
 
 | Table | Holds | Notes |
 |-------|-------|-------|
