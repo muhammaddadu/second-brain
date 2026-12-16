@@ -105,6 +105,34 @@ describe('search index (FTS)', () => {
     expect(index.search('zzznonexistent')).toEqual([]);
   });
 
+  it('serialises writes and accepts a watcher batch after rollback without pruning unrelated notes', async () => {
+    await rebuildIndex(vault, index);
+    const before = index.indexedPaths().sort();
+    const failed = index.transaction(async () => {
+      index.clear();
+      await Promise.resolve();
+      throw new Error('cancelled');
+    });
+    const path = 'Journal/2026-07-07.note.json';
+    const batch = syncIndex(vault, index, [path, path]);
+    await expect(failed).rejects.toThrow('cancelled');
+    await batch;
+    expect(index.indexedPaths().sort()).toEqual(before);
+  });
+
+  it('matches empty notes by title and filename without matching the storage extension', () => {
+    index.upsert({
+      path: 'Editor.note.json',
+      title: 'Keyboard shortcuts',
+      tags: [],
+      hash: '1',
+      text: '',
+    });
+    expect(index.search('keyboard shortcuts')[0]?.path).toBe('Editor.note.json');
+    expect(index.search('editor')[0]?.title).toBe('Keyboard shortcuts');
+    expect(index.search('note')).toEqual([]);
+  });
+
   it('skips reindex when a note is unchanged, reindexes when it changes (incremental)', async () => {
     await rebuildIndex(vault, index);
     const path = 'Journal/2026-07-07.note.json';
@@ -236,6 +264,48 @@ describe('semantic + hybrid search (embeddings, ADR 0007)', () => {
     await embedPending(index, fakeProvider, (p) => progress.push(p.done));
     expect(index.pendingCount(fakeProvider.model)).toBe(0);
     expect(progress.at(-1)).toBeGreaterThan(0);
+  });
+
+  it('rebuilding clears vectors even when SQLite reuses the chunk ids', async () => {
+    await embedPending(index, fakeProvider);
+    await rebuildIndex(vault, index);
+    expect(index.stats().embedded).toBe(0);
+    expect(index.pendingCount(fakeProvider.model)).toBe(index.stats().chunks);
+  });
+
+  it('drops a response after switching providers and does not report completion', async () => {
+    let active = true;
+    const progress: number[] = [];
+    await embedPending(
+      index,
+      {
+        model: fakeProvider.model,
+        async embed(texts) {
+          active = false;
+          return fakeProvider.embed(texts);
+        },
+      },
+      (p) => progress.push(p.done),
+      () => active,
+    );
+    expect(index.stats().embedded).toBe(0);
+    expect(progress).toEqual([0]);
+  });
+
+  it('discards a late response for a chunk replaced during inference', async () => {
+    index.clear();
+    const entry = { path: 'sample.md', title: 'Sample', tags: [], hash: '1', text: 'ocean' };
+    index.upsert(entry);
+    let calls = 0;
+    await embedPending(index, {
+      model: fakeProvider.model,
+      async embed(texts) {
+        if (++calls === 1) index.upsert({ ...entry, hash: '2', text: 'mountain' });
+        return fakeProvider.embed(texts);
+      },
+    });
+    expect(calls).toBe(2);
+    expect(index.semanticHits([0, 1, 0], fakeProvider.model)[0]?.score).toBeCloseTo(1);
   });
 
   it('honours the provider batch limit, so progress moves per batch not per 64', async () => {

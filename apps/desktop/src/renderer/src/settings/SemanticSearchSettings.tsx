@@ -1,6 +1,6 @@
 /**
  * Semantic-search provider configuration (ADR 0008). Compact guided flow: toggle on → pick a
- * provider from a tight card grid (local-first) → configure only that provider → test → manage the
+ * provider (local-first) → configure only that provider → test → manage the
  * index. Provider metadata is data-driven, so adding a provider is a table entry + a config panel.
  */
 import type {
@@ -10,84 +10,37 @@ import type {
   ProviderKind,
   TestResult,
 } from '@brain/core';
-import { Check, Cloud, Cpu, HardDrive, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { BUILTIN_EMBEDDING_MODEL, LOCAL_MODELS } from '@brain/core/local-models';
+import { Check, Download, Loader2, LockKeyhole, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { IndexStats } from '../../../shared/ipc';
+import { useAppleStatus } from '../search/AppleSummary';
 
 interface ProviderMeta {
   kind: ProviderKind;
   name: string;
-  privacy: 'local' | 'hosted';
-  difficulty: 'Easy' | 'Advanced';
   blurb: string;
-  recommended?: boolean;
-  Icon: typeof Cloud;
 }
-
-const GROUPS: Array<{ title: string; providers: ProviderMeta[] }> = [
+const PROVIDERS: ProviderMeta[] = [
+  { kind: 'builtin', name: 'Built-in', blurb: 'Runs offline. Your notes stay on this device.' },
   {
-    title: 'On this machine · private',
-    providers: [
-      {
-        kind: 'builtin',
-        name: 'Built-in',
-        privacy: 'local',
-        difficulty: 'Easy',
-        recommended: true,
-        Icon: Sparkles,
-        blurb:
-          'Runs EmbeddingGemma-300M on-device — no setup. Downloads once (~200 MB), then works fully offline.',
-      },
-      {
-        kind: 'ollama',
-        name: 'Ollama',
-        privacy: 'local',
-        difficulty: 'Easy',
-        Icon: HardDrive,
-        blurb: 'Use models from a local Ollama install. Note text never leaves your machine.',
-      },
-      {
-        kind: 'lmstudio',
-        name: 'LM Studio',
-        privacy: 'local',
-        difficulty: 'Easy',
-        Icon: Cpu,
-        blurb: 'Use LM Studio’s local OpenAI-compatible server.',
-      },
-    ],
+    kind: 'ollama',
+    name: 'Ollama',
+    blurb: 'Connect to Ollama. Try qwen3-embedding:4b for technical notes on a faster Mac.',
+  },
+  { kind: 'lmstudio', name: 'LM Studio', blurb: 'Use an embedding model served by LM Studio.' },
+  { kind: 'openai', name: 'OpenAI', blurb: 'Sends note text to OpenAI. Usage may incur charges.' },
+  {
+    kind: 'bedrock',
+    name: 'AWS Bedrock',
+    blurb: 'Sends note text to AWS. Usage may incur charges.',
   },
   {
-    title: 'Cloud providers',
-    providers: [
-      {
-        kind: 'openai',
-        name: 'OpenAI',
-        privacy: 'hosted',
-        difficulty: 'Easy',
-        Icon: Cloud,
-        blurb: 'Sends note text to OpenAI. Usage may incur cost.',
-      },
-      {
-        kind: 'bedrock',
-        name: 'AWS Bedrock',
-        privacy: 'hosted',
-        difficulty: 'Advanced',
-        Icon: Cloud,
-        blurb: 'Titan / Cohere embeddings via your AWS account. Sends note text to AWS.',
-      },
-      {
-        kind: 'openai-compatible',
-        name: 'Custom',
-        privacy: 'hosted',
-        difficulty: 'Advanced',
-        Icon: Cloud,
-        blurb: 'Any OpenAI-compatible /embeddings endpoint (incl. Azure / Vertex gateways).',
-      },
-    ],
+    kind: 'openai-compatible',
+    name: 'Custom',
+    blurb: 'Sends note text to the endpoint you configure.',
   },
 ];
-
-const META = new Map(GROUPS.flatMap((g) => g.providers).map((p) => [p.kind, p]));
 
 export function SemanticSearchSettings({
   embedding,
@@ -96,6 +49,7 @@ export function SemanticSearchSettings({
   embedding: EmbeddingSettings;
   onChange: (next: EmbeddingSettings) => void;
 }) {
+  const apple = useAppleStatus();
   const [scan, setScan] = useState<DiscoveredProvider[] | null>(null);
   const [scanning, setScanning] = useState(false);
   const [models, setModels] = useState<Record<string, string[]>>({});
@@ -110,7 +64,9 @@ export function SemanticSearchSettings({
   const [downloadPct, setDownloadPct] = useState<number | null>(null);
 
   const active = embedding.kind;
-  const meta = META.get(active);
+  const meta = PROVIDERS.find((p) => p.kind === active);
+  const [downloadError, setDownloadError] = useState(false);
+  const localModel = embedding.configs.builtin?.model || BUILTIN_EMBEDDING_MODEL;
   const config: ProviderConfig = embedding.configs[active] ?? { kind: active };
 
   const refreshStats = useCallback(() => {
@@ -134,8 +90,9 @@ export function SemanticSearchSettings({
   useEffect(() => {
     if (!embedding.enabled) return;
     refreshStats();
-    return window.vault.onIndexStatus((s) => {
-      refreshStats();
+    const unsubscribe = window.vault.onIndexUpdated(refreshStats);
+    const stopStatus = window.vault.onIndexStatus((s) => {
+      if (s.state !== 'downloading') refreshStats();
       if (s.state === 'downloading') {
         setDownloadPct(s.done);
       } else {
@@ -143,6 +100,10 @@ export function SemanticSearchSettings({
         if (s.state === 'idle') refreshBuiltinReady(); // download may have just finished
       }
     });
+    return () => {
+      unsubscribe();
+      stopStatus();
+    };
   }, [embedding.enabled, refreshStats, refreshBuiltinReady]);
 
   useEffect(() => {
@@ -151,9 +112,11 @@ export function SemanticSearchSettings({
       .then(setSecretSet)
       .catch(() => setSecretSet(false));
     setTest({ loading: false, result: null });
-    if (active === 'builtin') refreshBuiltinReady();
+    setDownloadError(false);
+    refreshStats();
+    if (active === 'builtin' && localModel) refreshBuiltinReady();
     else setBuiltinReady(null);
-  }, [active, refreshBuiltinReady]);
+  }, [active, refreshBuiltinReady, refreshStats, localModel]);
 
   function setConfig(patch: Partial<ProviderConfig>) {
     onChange({
@@ -192,256 +155,250 @@ export function SemanticSearchSettings({
     awsSecretAccessKey?: string;
   }) {
     await window.vault.setEmbeddingSecret(active, fields);
-    setSecretSet(Object.values(fields).some((v) => v?.trim()));
+    setSecretSet(await window.vault.hasEmbeddingSecret(active));
   }
 
+  const locked = downloadPct !== null;
+  const externalRuntime = active === 'ollama' || active === 'lmstudio';
+  const detected = scan?.find((p) => p.kind === active);
   return (
-    <section className="mt-10">
-      <h2 className="text-faint mb-2 text-xs font-medium tracking-wide uppercase">
-        Semantic search
-      </h2>
-      <label className="border-edge flex cursor-pointer items-center justify-between border-b py-4">
-        <span className="min-w-0 pr-4">
-          <span className="text-ink block text-sm font-medium">Find notes by meaning</span>
-          <span className="text-muted block text-xs leading-relaxed">
-            Keyword search always stays on your machine. Turn on to also match by meaning, locally
-            or through a provider you choose.
+    <section className="mt-9 text-ink" aria-labelledby="semantic-heading">
+      <label className="flex cursor-pointer items-center justify-between gap-4">
+        <span>
+          <span id="semantic-heading" className="block font-serif text-xl font-semibold">
+            Semantic search
+          </span>
+          <span className="text-ink/75 mt-1 block text-sm">
+            Find related notes even when the words differ.
           </span>
         </span>
         <input
           type="checkbox"
+          data-testid="semantic-toggle"
           checked={embedding.enabled}
           onChange={(e) => onChange({ ...embedding, enabled: e.target.checked })}
-          className="accent-accent h-4 w-4 shrink-0"
-          data-testid="semantic-toggle"
+          className="appearance-none cursor-pointer bg-ink/30 checked:bg-accent relative h-6 w-11 shrink-0 rounded-full transition-colors after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:after:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-4"
         />
       </label>
-
       {embedding.enabled && (
-        <div className="animate-fade mt-4 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-ink text-sm font-medium">Provider</span>
-            <button
-              type="button"
-              onClick={() => void runScan()}
-              className="border-edge hover:border-accent/40 text-muted hover:text-ink flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs"
+        <div className="bg-raised border-edge mt-4 overflow-hidden rounded-xl border">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <label htmlFor="search-provider" className="text-sm font-medium">
+              Provider
+            </label>
+            <select
+              id="search-provider"
+              data-testid="search-provider"
+              disabled={locked}
+              className="text-ink border-edge bg-paper rounded-lg border px-3 py-2 text-sm font-medium"
+              value={active}
+              onChange={(e) => {
+                const provider = PROVIDERS.find((p) => p.kind === e.target.value);
+                if (provider) onChange({ ...embedding, kind: provider.kind });
+              }}
             >
-              {scanning ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
-              Scan this machine
-            </button>
-          </div>
-
-          {GROUPS.map((group) => (
-            <div key={group.title}>
-              <div className="text-faint mb-1.5 text-[11px] font-medium tracking-wide uppercase">
-                {group.title}
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {group.providers.map((p) => (
-                  <ProviderTile
-                    key={p.kind}
-                    meta={p}
-                    selected={active === p.kind}
-                    detected={scan?.find((d) => d.kind === p.kind)}
-                    onSelect={() => onChange({ ...embedding, kind: p.kind })}
-                  />
+              <optgroup label="On this device">
+                {PROVIDERS.slice(0, 3).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.name}
+                  </option>
                 ))}
-              </div>
-            </div>
-          ))}
-
-          {/* Selected provider: blurb + only its fields + test */}
-          <div className="border-edge flex flex-col gap-3 rounded-xl border p-4">
-            {meta && (
-              <p className="text-muted text-xs leading-relaxed">
-                <span className="text-ink font-medium">{meta.name}.</span> {meta.blurb}
-              </p>
-            )}
-            {active === 'builtin' ? (
-              <BuiltinPanel
-                ready={builtinReady}
-                downloadPct={downloadPct}
-                testResult={test.result}
-                testing={test.loading}
-                onDownload={() => void window.vault.downloadBuiltinModel()}
-                onTest={() => void runTest()}
-              />
-            ) : (
-              <>
-                <ProviderConfigPanel
-                  kind={active}
-                  config={config}
-                  models={models[active] ?? []}
-                  secretSet={secretSet}
-                  keychainOk={keychainOk}
-                  onConfig={setConfig}
-                  onRefreshModels={() => void refreshModels()}
-                  onSaveSecret={saveSecret}
-                />
-                <div className="flex items-center gap-3">
+              </optgroup>
+              <optgroup label="Cloud or custom endpoint">
+                {PROVIDERS.slice(3).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </div>
+          {active === 'builtin' ? (
+            <>
+              <fieldset disabled={locked} className="border-edge divide-edge divide-y border-y">
+                <legend className="sr-only">On-device model</legend>
+                {LOCAL_MODELS.map((model) => (
+                  <label
+                    key={model.id}
+                    className={`flex cursor-pointer items-center gap-3 px-4 py-3 ${model.id === localModel ? 'bg-accent/8' : 'hover:bg-surface/60'}`}
+                  >
+                    <input
+                      type="radio"
+                      name="local-model"
+                      value={model.id}
+                      checked={model.id === localModel}
+                      data-testid={`model-${model.id}`}
+                      onChange={() => {
+                        setBuiltinReady(null);
+                        setConfig({ model: model.id });
+                      }}
+                      className="appearance-none border border-ink/40 size-4 shrink-0 rounded-full checked:border-[5px] checked:border-accent focus-visible:outline-2 focus-visible:outline-offset-2"
+                    />
+                    <span className="flex-1">
+                      <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
+                        {model.name}
+                        <span className="text-xs font-normal tabular-nums text-ink/75">
+                          {model.correct}/12 correct
+                        </span>
+                      </span>
+                      <span className="text-ink/70 mt-0.5 block text-xs leading-relaxed">
+                        {model.detail}
+                      </span>
+                    </span>
+                    <span className="text-ink/70 shrink-0 text-xs tabular-nums">{model.size}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <details className="px-4 pt-3 text-xs text-ink/75">
+                <summary className="cursor-pointer">How we tested these models</summary>
+                <p className="mt-2 leading-relaxed">
+                  We asked 12 coding questions and counted how often the right example note came
+                  first. We used an M1 Max and English notes. Your results and speed may differ.
+                </p>
+              </details>
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <span className="text-ink/75 flex items-center gap-2 text-xs">
+                  <LockKeyhole size={14} aria-hidden /> {meta?.blurb}
+                </span>
+                {locked ? (
+                  <span
+                    role="status"
+                    className="flex items-center gap-2 text-sm tabular-nums"
+                    data-testid="builtin-downloading"
+                  >
+                    <Loader2 size={14} className="animate-spin" />
+                    Downloading {downloadPct}%
+                  </span>
+                ) : builtinReady ? (
                   <button
                     type="button"
-                    onClick={() => void runTest()}
-                    className="bg-accent text-accent-ink rounded-lg px-3 py-1.5 text-sm"
+                    className="text-ink border-edge rounded-lg border px-3 py-2 text-xs font-medium"
                     data-testid="test-connection"
+                    onClick={() => void runTest()}
+                    disabled={test.loading}
                   >
-                    {test.loading ? 'Testing…' : 'Test connection'}
+                    {test.loading ? 'Testing…' : 'Test model'}
                   </button>
-                  {test.result && (
-                    <span
-                      className={`flex items-center gap-1.5 text-xs ${test.result.ok ? 'text-green-700 dark:text-green-400' : 'text-accent'}`}
-                    >
-                      {test.result.ok && <Check size={13} />}
-                      {test.result.message}
-                    </span>
-                  )}
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="download-model"
+                    disabled={builtinReady === null}
+                    className="bg-accent text-accent-ink flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-60"
+                    onClick={async () => {
+                      setDownloadError(false);
+                      setDownloadPct(0);
+                      try {
+                        await window.vault.downloadBuiltinModel();
+                      } catch {
+                        setDownloadError(true);
+                      } finally {
+                        setDownloadPct(null);
+                        refreshBuiltinReady();
+                        refreshStats();
+                      }
+                    }}
+                  >
+                    <Download size={15} aria-hidden />
+                    {downloadError ? 'Retry download' : 'Download model'}
+                  </button>
+                )}
+              </div>
+              {downloadError && (
+                <p role="alert" className="px-4 pb-3 text-sm">
+                  The model could not load. Check your connection and free space. Keyword search is
+                  still available.
+                </p>
+              )}
+              {test.result && (
+                <p role="status" className="px-4 pb-3 text-sm">
+                  {test.result.message}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-3 px-4 pb-4">
+              <p className="text-ink/75 text-sm">{meta?.blurb}</p>
+              {externalRuntime && (
+                <div className="flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void runScan()}
+                    disabled={scanning}
+                    className="border-edge flex items-center gap-1 rounded-md border px-3 py-2"
+                  >
+                    {scanning ? (
+                      <Loader2 className="animate-spin" size={13} />
+                    ) : (
+                      <Search size={13} />
+                    )}{' '}
+                    Scan this machine
+                  </button>
+                  {detected && (detected.status === 'running' ? 'Detected' : 'Not running')}
                 </div>
-              </>
-            )}
-          </div>
-
-          <IndexControls
-            stats={stats}
-            onRebuild={async () => {
-              await window.vault.rebuildIndex();
-              refreshStats();
-            }}
-            onClear={async () => {
-              await window.vault.clearSemanticIndex();
-              refreshStats();
-            }}
-            onPause={async (p) => {
-              await window.vault.pauseIndexing(p);
-              refreshStats();
-            }}
-          />
+              )}
+              <ProviderConfigPanel
+                kind={active}
+                config={config}
+                models={models[active] ?? []}
+                secretSet={secretSet}
+                keychainOk={keychainOk}
+                onConfig={setConfig}
+                onRefreshModels={() => void refreshModels()}
+                onSaveSecret={saveSecret}
+              />
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void runTest()}
+                  className="bg-accent text-accent-ink rounded-lg px-3 py-1.5 text-sm"
+                  data-testid="test-connection"
+                >
+                  {test.loading ? 'Testing…' : 'Test connection'}
+                </button>
+                {test.result && (
+                  <span
+                    className={`flex items-center gap-1.5 text-xs ${test.result.ok ? 'text-green-700 dark:text-green-400' : 'text-accent'}`}
+                  >
+                    {test.result.ok && <Check size={13} />}
+                    {test.result.message}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {(active !== 'builtin' || builtinReady) && (
+            <IndexControls
+              stats={stats}
+              onRebuild={async () => {
+                await window.vault.rebuildIndex();
+                refreshStats();
+              }}
+              onClear={async () => {
+                await window.vault.clearSemanticIndex();
+                refreshStats();
+              }}
+              onPause={async (p) => {
+                await window.vault.pauseIndexing(p);
+                refreshStats();
+              }}
+            />
+          )}
+        </div>
+      )}
+      {apple !== 'unsupported' && (
+        <div className="mt-5 flex flex-col gap-1 text-sm">
+          <strong>Apple Intelligence</strong>
+          <span className="text-ink/75">
+            {apple === 'available'
+              ? 'Open Search to summarise the first three excerpts on this Mac.'
+              : apple === 'disabled'
+                ? 'Turn on Apple Intelligence in System Settings to summarise search results on this Mac.'
+                : 'Once your Mac finishes preparing the model, you can summarise excerpts in Search.'}
+          </span>
         </div>
       )}
     </section>
-  );
-}
-
-/** Built-in on-device model: first-run consent + download progress, then Test. */
-function BuiltinPanel({
-  ready,
-  downloadPct,
-  testResult,
-  testing,
-  onDownload,
-  onTest,
-}: {
-  ready: boolean | null;
-  downloadPct: number | null;
-  testResult: TestResult | null;
-  testing: boolean;
-  onDownload: () => void;
-  onTest: () => void;
-}) {
-  if (downloadPct !== null) {
-    return (
-      <div className="flex flex-col gap-2" data-testid="builtin-downloading">
-        <span className="text-muted text-xs">Downloading EmbeddingGemma… {downloadPct}%</span>
-        <div className="bg-edge h-1.5 w-full overflow-hidden rounded-full">
-          <div
-            className="bg-accent h-full rounded-full transition-all"
-            style={{ width: `${downloadPct}%` }}
-          />
-        </div>
-        <span className="text-faint text-[11px]">
-          One-time download. Once complete it runs completely offline — your notes never leave this
-          device.
-        </span>
-      </div>
-    );
-  }
-
-  if (ready) {
-    return (
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onTest}
-          className="bg-accent text-accent-ink rounded-lg px-3 py-1.5 text-sm"
-          data-testid="test-connection"
-        >
-          {testing ? 'Testing…' : 'Test connection'}
-        </button>
-        <span className="text-faint flex items-center gap-1.5 text-xs">
-          <Check size={13} className="text-green-700 dark:text-green-400" /> Downloaded — runs
-          offline on this device.
-        </span>
-        {testResult && !testResult.ok && (
-          <span className="text-accent text-xs">{testResult.message}</span>
-        )}
-      </div>
-    );
-  }
-
-  // Not downloaded yet → first-run consent.
-  return (
-    <div className="border-edge bg-surface/50 flex flex-col gap-3 rounded-lg border border-dashed p-3">
-      <p className="text-muted text-xs leading-relaxed">
-        The first time you use it, the app downloads{' '}
-        <strong className="text-ink">EmbeddingGemma-300M</strong> (about 200 MB). After that it runs{' '}
-        <strong className="text-ink">completely offline</strong> on this device — your note text is
-        never sent anywhere.
-      </p>
-      <button
-        type="button"
-        onClick={onDownload}
-        className="bg-accent text-accent-ink self-start rounded-lg px-3 py-1.5 text-sm"
-        data-testid="download-model"
-      >
-        Download model (~200 MB)
-      </button>
-    </div>
-  );
-}
-
-function ProviderTile({
-  meta,
-  selected,
-  detected,
-  onSelect,
-}: {
-  meta: ProviderMeta;
-  selected: boolean;
-  detected?: DiscoveredProvider;
-  onSelect: () => void;
-}) {
-  const status = detected?.status === 'running' ? 'Detected' : detected ? 'Not running' : null;
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-current={selected}
-      className={`flex flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-colors ${
-        selected ? 'border-accent/60 bg-accent/10' : 'border-edge hover:border-accent/30'
-      }`}
-    >
-      <span className="flex w-full items-center gap-1.5">
-        <meta.Icon
-          size={14}
-          className={selected ? 'text-accent shrink-0' : 'text-faint shrink-0'}
-        />
-        <span className="text-ink truncate text-sm font-medium">{meta.name}</span>
-        {meta.recommended && (
-          <span className="bg-accent/15 text-accent ml-auto rounded px-1 py-0.5 text-[9px] font-medium tracking-wide uppercase">
-            Rec
-          </span>
-        )}
-      </span>
-      <span className="text-faint flex items-center gap-1 text-[11px]">
-        {meta.privacy === 'local' ? 'Private' : 'Sends out'} · {meta.difficulty}
-        {status && (
-          <span
-            className={detected?.status === 'running' ? 'text-green-700 dark:text-green-400' : ''}
-          >
-            · {status}
-          </span>
-        )}
-      </span>
-    </button>
   );
 }
 
@@ -465,6 +422,7 @@ function Field({
       {label && <span className="text-muted text-xs font-medium">{label}</span>}
       <input
         type={type}
+        aria-label={label || placeholder}
         value={local}
         placeholder={placeholder}
         onChange={(e) => setLocal(e.target.value)}
@@ -501,6 +459,7 @@ function ModelField({
       </span>
       {models.length > 0 ? (
         <select
+          aria-label="Model"
           value={value}
           onChange={(e) => onCommit(e.target.value)}
           className="border-edge bg-raised text-ink focus:border-accent/50 rounded-lg border px-3 py-2 text-sm outline-none"
@@ -547,15 +506,6 @@ function ProviderConfigPanel({
       Your OS keychain is unavailable, so keys can’t be stored securely — prefer a local provider.
     </p>
   );
-
-  if (kind === 'builtin') {
-    // Zero-config: nothing to fill in. The model downloads on first index / test.
-    return (
-      <p className="text-faint text-[11px]">
-        Nothing to configure. Test to download and warm up the model.
-      </p>
-    );
-  }
 
   if (kind === 'ollama' || kind === 'lmstudio') {
     return (
@@ -656,48 +606,72 @@ function IndexControls({
   onClear: () => void;
   onPause: (paused: boolean) => void;
 }) {
-  if (!stats) return null;
+  if (!stats?.model) return null;
   const pct = stats.chunks > 0 ? Math.round((stats.embedded / stats.chunks) * 100) : 0;
+  const complete = stats.chunks > 0 && stats.chunks === stats.embedded;
   return (
-    <div
-      className="border-edge flex flex-col gap-2.5 rounded-xl border p-4"
-      data-testid="index-controls"
-    >
-      <div className="text-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-        <span>
-          <span className="text-ink tabular-nums">{stats.notes}</span> notes
-        </span>
-        <span>
-          <span className="text-ink tabular-nums">
-            {stats.embedded}/{stats.chunks}
-          </span>{' '}
-          embedded ({pct}%)
-        </span>
-        {stats.model && <span className="text-faint truncate">{stats.model}</span>}
-      </div>
-      <div className="flex flex-wrap gap-2">
+    <div className="border-edge bg-paper/60 border-t px-4 py-3" data-testid="index-controls">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {complete && <Check size={15} className="text-accent" aria-hidden />}
+          <strong>
+            {stats.paused
+              ? 'Paused'
+              : complete
+                ? 'Up to date'
+                : stats.chunks
+                  ? `${pct}% indexed`
+                  : 'No text to index'}
+          </strong>
+          <span className="text-ink/70">
+            {stats.notes} {stats.notes === 1 ? 'note' : 'notes'} · {stats.embedded} of{' '}
+            {stats.chunks} {stats.chunks === 1 ? 'passage' : 'passages'}
+          </span>
+        </div>
         <button
           type="button"
-          onClick={onRebuild}
-          className="border-edge hover:bg-surface rounded-lg border px-2.5 py-1 text-xs"
+          onClick={() => onPause(!stats.failed && !stats.paused)}
+          className="border-edge bg-raised rounded-md border px-3 py-1.5 font-medium"
         >
-          Rebuild
-        </button>
-        <button
-          type="button"
-          onClick={() => onPause(!stats.paused)}
-          className="border-edge hover:bg-surface rounded-lg border px-2.5 py-1 text-xs"
-        >
-          {stats.paused ? 'Resume' : 'Pause'}
-        </button>
-        <button
-          type="button"
-          onClick={onClear}
-          className="border-edge text-accent hover:bg-surface rounded-lg border px-2.5 py-1 text-xs"
-        >
-          Clear semantic index
+          {stats.paused || stats.failed ? 'Resume' : 'Pause'}
         </button>
       </div>
+      {stats.failed && (
+        <p role="alert" className="mt-2 text-xs">
+          Indexing stopped. Check the model connection and resume to retry. Keyword search is
+          available.
+        </p>
+      )}
+      {!complete && stats.chunks > 0 && (
+        <progress
+          className="accent-accent mt-2 h-1.5 w-full"
+          value={stats.embedded}
+          max={stats.chunks}
+          aria-label="Passages indexed"
+        />
+      )}
+      <details className="mt-2 text-xs">
+        <summary className="text-ink/75 cursor-pointer py-1">Index maintenance</summary>
+        <p className="text-ink/75 my-2">
+          Both actions regenerate vectors and may incur provider charges.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onRebuild}
+            className="border-edge bg-raised rounded-md border px-3 py-2"
+          >
+            Rebuild entire index
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            className="border-edge bg-raised rounded-md border px-3 py-2"
+          >
+            Refresh embeddings only
+          </button>
+        </div>
+      </details>
     </div>
   );
 }

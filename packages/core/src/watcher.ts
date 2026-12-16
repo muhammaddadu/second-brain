@@ -61,6 +61,7 @@ export function watchVault(
 ): VaultWatcher {
   const watcher = chokidar.watch(vault.root, {
     ignoreInitial: true,
+    followSymlinks: false,
     ignored: (path: string) => isReservedPath(vault.root, path),
     ...(options.usePolling ? { usePolling: true, interval: options.pollInterval ?? 50 } : {}),
   });

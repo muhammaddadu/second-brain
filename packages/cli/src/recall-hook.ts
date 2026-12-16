@@ -12,6 +12,7 @@
 import {
   DEFAULT_RECALL_BUDGET,
   embeddingAdapterFromEnv,
+  hashNote,
   hybridSearch,
   indexPath,
   isRecallWorthwhile,
@@ -25,6 +26,7 @@ import {
   SNIPPET_OPEN,
   syncIndex,
 } from '@brain/core';
+import { matchingNotes } from '@brain/core/ambient';
 import { isRecallSyncDue, markRecallSynced } from '@brain/core/ambient-runtime';
 
 /** Ask for more hits than the budget will render, since some get dropped for length. */
@@ -46,6 +48,7 @@ export async function recallForPrompt(
   prompt: string,
   env: NodeJS.ProcessEnv,
   budget: RecallBudget = DEFAULT_RECALL_BUDGET,
+  minimum = 75,
 ): Promise<string | null> {
   // Whether the prompt is worth searching is core's rule (isRecallWorthwhile); the caller gates on
   // it before importing this module, and it is re-checked here so a direct caller cannot bypass it.
@@ -66,19 +69,26 @@ export async function recallForPrompt(
     // recall working offline and adds no egress (PRD §4.1).
     const provider = await embeddingAdapterFromEnv(env);
 
-    // The keyword index ANDs every term, so try progressively wider queries and take the first that
-    // returns anything. Without this, a whole-sentence prompt matches nothing at all.
-    let hits: Awaited<ReturnType<typeof hybridSearch>> = [];
-    for (const query of recallQueries(prompt)) {
-      hits = await hybridSearch(index, query, provider, SEARCH_LIMIT);
-      if (hits.length > 0) break;
+    const queries = recallQueries(prompt, minimum);
+    for (const [i, query] of queries.entries()) {
+      // At most one provider request. Further attempts only widen the keyword query.
+
+      const hits = await hybridSearch(index, query, i === 0 ? provider : null, SEARCH_LIMIT);
+      const notes: RecallNote[] = hits.map((hit) => ({
+        path: hit.path,
+        title: hit.title,
+        excerpt: plainSnippet(hit.snippet),
+      }));
+      // The TTL may leave stale search results. Never put deleted or edited text in an agent prompt.
+      const fresh: RecallNote[] = [];
+      for (const note of matchingNotes(prompt, notes, minimum)) {
+        const live = await hashNote(vault, note.path).catch(() => null);
+        if (live && live === index.storedHash(note.path)) fresh.push(note);
+      }
+      const context = recallContext(fresh, budget);
+      if (context) return context;
     }
-    const notes: RecallNote[] = hits.map((hit) => ({
-      path: hit.path,
-      title: hit.title,
-      excerpt: plainSnippet(hit.snippet),
-    }));
-    return recallContext(notes, budget);
+    return null;
   } catch {
     return null;
   } finally {

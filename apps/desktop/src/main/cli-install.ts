@@ -10,7 +10,7 @@ import { basename, delimiter, join } from 'node:path';
 import { app } from 'electron';
 import type { CliStatus } from '../shared/ipc';
 
-const require = createRequire(import.meta.url);
+const cliRequire = createRequire(import.meta.url);
 const isWindows = process.platform === 'win32';
 // Marks the block we add to a shell profile, so we configure PATH exactly once and can find it.
 const PATH_MARKER = '# Added by Second Brain — makes the `brain` command available';
@@ -56,7 +56,7 @@ function wrapperPath(): string {
 
 /** Absolute path of the CLI entry (resolved from the workspace/app install, not hardcoded). */
 function cliEntry(): string {
-  return require.resolve('@brain/cli');
+  return cliRequire.resolve('@brain/cli');
 }
 
 function renderWrapper(): string {

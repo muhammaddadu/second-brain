@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
@@ -12,6 +14,40 @@ const define = { __APP_ENV__: APP_ENV };
 // preload → src/preload/index.ts, renderer → src/renderer/index.html.
 export default defineConfig({
   main: {
+    plugins: [
+      {
+        name: 'on-device-summary',
+        buildStart() {
+          if (process.platform !== 'darwin') return;
+          const binary = 'out/native/brain-summary';
+          mkdirSync('out/native', { recursive: true });
+          rmSync(binary, { force: true });
+          let sdk: string;
+          try {
+            sdk = execFileSync('xcrun', ['--sdk', 'macosx', '--show-sdk-version'], {
+              encoding: 'utf8',
+            });
+          } catch {
+            return;
+          }
+          if (Number.parseInt(sdk, 10) < 26) return;
+          execFileSync(
+            'xcrun',
+            [
+              '--sdk',
+              'macosx',
+              'swiftc',
+              '-target',
+              'arm64-apple-macos26.0',
+              'native/Summary.swift',
+              '-o',
+              binary,
+            ],
+            { stdio: 'inherit' },
+          );
+        },
+      },
+    ],
     define,
     build: {
       // Bundle our workspace code. Keep native/WASM libraries and BlockNote's jsdom

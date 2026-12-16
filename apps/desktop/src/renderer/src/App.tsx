@@ -5,6 +5,7 @@
  * the renderer holds only UI state. A watcher subscription refreshes the tree live (E3).
  */
 import type { TreeNode } from '@brain/core';
+import { isNoteFile } from '@brain/core/paths';
 import {
   ChevronLeft,
   ChevronRight,
@@ -156,7 +157,9 @@ function Workspace({
 
   useEffect(() => {
     void refreshTree();
-    const unsubscribeChange = window.vault.onVaultChange(() => {
+    const unsubscribeChange = window.vault.onVaultChange(({ type, path }) => {
+      // A content-only save cannot change the filename tree.
+      if (type === 'change' && isNoteFile(path)) return;
       if (debounce.current) clearTimeout(debounce.current);
       debounce.current = setTimeout(() => void refreshTree(), 150);
     });
@@ -326,7 +329,7 @@ function Workspace({
         </main>
       </div>
       <UpdateBanner />
-      <MarkdownVaultNotice info={info} />
+      {route.name === 'note' && <MarkdownVaultNotice info={info} />}
       <ImportProgress />
       {undoMgr.toast && (
         <div

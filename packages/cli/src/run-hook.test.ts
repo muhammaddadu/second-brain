@@ -276,9 +276,9 @@ describe('install', () => {
   });
 
   it('exits non-zero for a client it cannot install, since a person is reading', async () => {
-    const { code, stderr } = await invoke(['install', '--client', 'codex'], {}, { HOME: '/tmp' });
+    const { code, stderr } = await invoke(['install', '--client', 'unknown'], {}, { HOME: '/tmp' });
     expect(code).toBe(1);
-    expect(stderr).toContain('no known config location');
+    expect(stderr).toContain('--client must be');
   });
 });
 

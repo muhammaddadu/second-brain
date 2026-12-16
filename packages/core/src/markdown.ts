@@ -11,6 +11,17 @@ import type { ServerBlockNoteEditor } from '@blocknote/server-util';
 
 type Editor = ReturnType<typeof ServerBlockNoteEditor.create>;
 
+interface MarkdownConverter {
+  parse(text: string): Promise<unknown[]>;
+  serialize(blocks: unknown[]): Promise<string>;
+}
+
+// Desktop injects a worker transport at boot. The worker, CLI and MCP use the same local codec.
+let converter: MarkdownConverter | undefined;
+export function setMarkdownConverter(value: MarkdownConverter): void {
+  converter = value;
+}
+
 // One editor instance is enough and avoids re-creating the (heavy) engine per call.
 let sharedEditor: Editor | undefined;
 
@@ -37,11 +48,13 @@ async function editor(): Promise<Editor> {
  * rather than throwing (BlockNote's parser behaviour), so import never fails on odd input.
  */
 export async function markdownToBlocks(markdown: string): Promise<unknown[]> {
+  if (converter) return converter.parse(markdown);
   return (await editor()).tryParseMarkdownToBlocks(markdown);
 }
 
 /** Render BlockNote blocks to Markdown (lossy view — the JSON file remains the source of truth). */
 export async function blocksToMarkdown(blocks: unknown[]): Promise<string> {
+  if (converter) return converter.serialize(blocks);
   const ed = await editor();
   return ed.blocksToMarkdownLossy(blocks as Parameters<typeof ed.blocksToMarkdownLossy>[0]);
 }

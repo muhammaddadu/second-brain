@@ -329,12 +329,16 @@ test('settings: enabling semantic search reveals the provider picker and config'
   await expect(toggle).toBeChecked();
   // The provider picker appears; Built-in (on-device) is the default, so first run offers a
   // consent-gated download rather than silently fetching the model.
-  await expect(window.getByRole('button', { name: /Ollama/ })).toBeVisible();
-  await expect(window.getByRole('button', { name: 'AWS Bedrock' })).toBeVisible();
+  const provider = window.getByTestId('search-provider');
+  await expect(provider).toContainText('Ollama');
+  await expect(provider).toContainText('AWS Bedrock');
+  await expect(window.getByRole('radio', { name: /MiniLM/ })).toBeVisible();
+  await window.getByRole('radio', { name: /EmbeddingGemma 2/ }).click();
+  await expect(window.getByRole('radio', { name: /EmbeddingGemma 2/ })).toBeChecked();
   await expect(window.getByTestId('download-model')).toBeVisible();
 
   // Picking a remote provider swaps to its config + Test action.
-  await window.getByRole('button', { name: 'OpenAI' }).click();
+  await provider.selectOption('openai');
   await expect(window.getByTestId('test-connection')).toBeVisible();
 
   // Turn it back off so later tests (and the app's default) stay keyword-only.
@@ -388,6 +392,7 @@ test('an external edit to the OPEN note surfaces a conflict, never a silent clob
 test('editing the note title renames its file on disk', async () => {
   await openNote('Code', 'snippet');
   const titleInput = window.getByTestId('note-title');
+  await expect(titleInput).toHaveValue('Snippet');
   await titleInput.fill('Python snippet');
   await titleInput.press('Enter');
 
@@ -411,7 +416,8 @@ test('editing the note title renames its file on disk', async () => {
 });
 
 test('⌘K search finds a note by its text and opens it', async () => {
-  // Seed a note with a distinctive term; the watcher reindexes it before the tree row appears.
+  // The tree and search index now refresh independently.
+  await ensureExpanded('Journal');
   await writeFile(
     join(vaultRoot, 'Journal/searchable.note.json'),
     serializeNote({

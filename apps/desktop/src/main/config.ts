@@ -123,16 +123,18 @@ export function saveSettings(patch: Partial<Settings>): Settings {
 
 // --- Embedding provider secrets (OS keychain via safeStorage; ADR 0008) ------
 
-export function secretStorageAvailable(): boolean {
-  return safeStorage.isEncryptionAvailable();
+export function secretStorageAvailable(): Promise<boolean> {
+  return safeStorage.isAsyncEncryptionAvailable();
 }
 
 /** Decrypt a provider's stored secret, or `{}` if none / the keychain is unavailable. */
-export function readSecret(kind: ProviderKind): ProviderSecretInput {
+export async function readSecret(kind: ProviderKind): Promise<ProviderSecretInput> {
   const enc = readConfig().secrets[kind];
-  if (!enc || !safeStorage.isEncryptionAvailable()) return {};
+  if (!enc || !(await secretStorageAvailable())) return {};
   try {
-    return JSON.parse(safeStorage.decryptString(Buffer.from(enc, 'base64'))) as ProviderSecretInput;
+    return JSON.parse(
+      (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result,
+    ) as ProviderSecretInput;
   } catch {
     return {};
   }
@@ -144,11 +146,19 @@ export function readSecret(kind: ProviderKind): ProviderSecretInput {
  * field at a time without dropping the other, and a blank "leave to keep" field never wipes the
  * entry. No-ops when nothing changed or the OS keychain is unavailable.
  */
-export function writeSecret(kind: ProviderKind, input: ProviderSecretInput): void {
-  if (!safeStorage.isEncryptionAvailable()) return;
-  const { merged, changed } = mergeProviderSecret(readSecret(kind), input);
+let writing = Promise.resolve();
+export function writeSecret(kind: ProviderKind, input: ProviderSecretInput): Promise<void> {
+  const result = writing.then(() => saveSecret(kind, input));
+  writing = result.catch(() => {});
+  return result;
+}
+
+async function saveSecret(kind: ProviderKind, input: ProviderSecretInput) {
+  if (!(await secretStorageAvailable())) return;
+  const { merged, changed } = mergeProviderSecret(await readSecret(kind), input);
   if (!changed) return;
+  const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(merged));
   const config = readConfig();
-  config.secrets[kind] = safeStorage.encryptString(JSON.stringify(merged)).toString('base64');
+  config.secrets[kind] = encrypted.toString('base64');
   writeConfig(config);
 }

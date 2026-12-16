@@ -110,7 +110,7 @@ function resolveNote(vault: Vault, relPath: string): { abs: string; format: Note
 }
 
 /** Just the absolute path of a note, for operations that move bytes without parsing them. */
-function resolveNotePath(vault: Vault, relPath: string): string {
+export function resolveNotePath(vault: Vault, relPath: string): string {
   return resolveNote(vault, relPath).abs;
 }
 

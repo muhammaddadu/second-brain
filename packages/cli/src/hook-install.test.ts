@@ -1,5 +1,5 @@
+import { HOOK_INSTALL_TARGETS, planHookInstall } from '@brain/core/hook-install';
 import { describe, expect, it } from 'vitest';
-import { HOOK_INSTALL_TARGETS, planHookInstall } from './hook-install.js';
 
 const HOME = '/home/me';
 
@@ -76,10 +76,17 @@ describe('planHookInstall — safety', () => {
     expect(planHookInstall('claude-code', '   \n', undefined, HOME)?.changed).toBe(true);
   });
 
-  it('returns null for a client with no known config location', () => {
-    // Codex's config shape is unverified; guessing would write junk into the owner's setup.
-    expect(planHookInstall('codex', null, undefined, HOME)).toBeNull();
-    expect(HOOK_INSTALL_TARGETS.codex).toBeUndefined();
+  it('installs Codex context without a stop hook and handles spaces in paths', () => {
+    const plan = planHookInstall('codex', null, '/my vault', HOME);
+    expect(plan?.configPath).toBe('/home/me/.codex/hooks.json');
+    expect(Object.keys(hooksOf(plan?.contents ?? '{}'))).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+    ]);
+    expect(planHookInstall('codex', plan?.contents ?? null, '/my vault', HOME)?.changed).toBe(
+      false,
+    );
+    expect(HOOK_INSTALL_TARGETS.gemini?.events['user-prompt']).toBe('BeforeAgent');
   });
 });
 

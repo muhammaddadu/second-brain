@@ -74,7 +74,7 @@ export function NoteEditor({
   useEffect(() => {
     const load = () => window.vault.noteRefs().then(setNoteRefs).catch(console.error);
     load();
-    return window.vault.onVaultChange(load);
+    return window.vault.onIndexUpdated(load);
   }, []);
 
   function rememberOwnWrite(hash: string) {

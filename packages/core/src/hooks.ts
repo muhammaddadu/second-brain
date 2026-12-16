@@ -16,7 +16,7 @@
  */
 
 /** Clients whose hook lifecycle we adapt. Support is per client *and per half* — see E13's matrix. */
-export const HOOK_CLIENTS = ['claude-code', 'codex', 'cursor'] as const;
+export const HOOK_CLIENTS = ['claude-code', 'codex', 'gemini', 'cursor'] as const;
 export type HookClient = (typeof HOOK_CLIENTS)[number];
 
 /**
@@ -92,9 +92,11 @@ const CURSOR_EVENTS: Record<string, HookEventKind> = {
   stop: 'stop',
 };
 
-/** Per-client event-name tables. Codex is absent deliberately — see {@link parseHookPayload}. */
+/** Per-client event-name tables. Codex and Claude share the same context events. */
 const EVENT_TABLES: Partial<Record<HookClient, Record<string, HookEventKind>>> = {
   'claude-code': CLAUDE_CODE_EVENTS,
+  codex: { SessionStart: 'session-start', UserPromptSubmit: 'user-prompt' },
+  gemini: { SessionStart: 'session-start', BeforeAgent: 'user-prompt' },
   cursor: CURSOR_EVENTS,
 };
 
@@ -104,17 +106,13 @@ const EVENT_TABLES: Partial<Record<HookClient, Record<string, HookEventKind>>> =
  *
  * `kindHint` lets the caller name the kind explicitly (the entrypoint knows which subcommand it is),
  * which is what makes this work for clients that do not put their event name in the payload at all.
- *
- * Codex has no entry in {@link EVENT_TABLES}: its payload shape has not been verified against a real
- * invocation, and inventing one would produce a handler that silently never matches. It therefore
- * resolves only via `kindHint`, and E13's capability matrix stays unticked for it until fixtures exist.
  */
 export function parseHookPayload(
   client: HookClient,
   raw: unknown,
   kindHint?: HookEventKind,
 ): HookEvent | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || Array.isArray(raw) || raw.stop_hook_active === true) return null;
 
   const named = str(raw, 'hook_event_name', 'hookEventName', 'event', 'eventName');
   const table = EVENT_TABLES[client];
@@ -154,12 +152,6 @@ const CLAUDE_CODE_OUTPUT_NAMES: Partial<Record<HookEventKind, string>> = {
 
 /**
  * Render an outcome as the JSON a client expects on stdout, or `null` to print nothing.
- *
- * Only Claude Code's schemas are verified (official `hook-development` skill): context injection via
- * `hookSpecificOutput.additionalContext`, and stop-blocking via `{decision, reason}`. For any other
- * client we emit the `{decision, reason}` form for a block — the shape Cursor's docs describe — and
- * decline to guess at an injection schema, because a wrong guess is indistinguishable from a working
- * hook that never steers.
  */
 export function renderHookResponse(event: HookEvent, outcome: HookOutcome): string | null {
   if (outcome.effect === 'none') return null;
@@ -168,8 +160,13 @@ export function renderHookResponse(event: HookEvent, outcome: HookOutcome): stri
     return JSON.stringify({ decision: 'block', reason: outcome.reason });
   }
 
-  // Injection: Claude Code only, for now.
-  if (event.client === 'claude-code') {
+  if (
+    event.client === 'gemini' &&
+    (event.kind === 'user-prompt' || event.kind === 'session-start')
+  ) {
+    return JSON.stringify({ hookSpecificOutput: { additionalContext: outcome.context } });
+  }
+  if (event.client === 'claude-code' || event.client === 'codex') {
     const hookEventName = CLAUDE_CODE_OUTPUT_NAMES[event.kind];
     if (!hookEventName) return null;
     return JSON.stringify({
@@ -181,5 +178,5 @@ export function renderHookResponse(event: HookEvent, outcome: HookOutcome): stri
 
 /** True when a client's injection schema is verified, so callers can report capability honestly. */
 export function supportsInjection(client: HookClient): boolean {
-  return client === 'claude-code';
+  return client !== 'cursor';
 }

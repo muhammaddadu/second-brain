@@ -1,3 +1,4 @@
+import { BUILTIN_EMBEDDING_MODEL } from './local-models.js';
 /**
  * Embeddings (E4 semantic leg). Providers are **adapters behind one interface** (ADR 0008): the
  * index/search code depends only on {@link EmbeddingProvider}, so adding a provider is one adapter,
@@ -37,6 +38,8 @@ export interface ProviderConfig {
   region?: string;
   /** Where the `builtin` provider caches its downloaded model (set by the app to userData). */
   cacheDir?: string;
+  /** Desktop background loads may only read a previously downloaded model. */
+  localFilesOnly?: boolean;
 }
 
 /** Secrets an adapter may need, resolved by the main process from `safeStorage` and injected. */
@@ -55,7 +58,7 @@ export interface EmbeddingSettings {
 }
 
 /** The on-device model the `builtin` provider runs (a Transformers.js-compatible ONNX build). */
-export const BUILTIN_EMBEDDING_MODEL = 'onnx-community/embeddinggemma-300m-ONNX';
+export { BUILTIN_EMBEDDING_MODEL };
 
 export const DEFAULT_EMBEDDING_SETTINGS: EmbeddingSettings = {
   enabled: false,
@@ -84,7 +87,7 @@ export interface TestResult {
 /** Minimal surface the index/search needs — every adapter is also a provider. */
 export interface EmbeddingProvider {
   readonly model: string;
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], role?: 'query' | 'document'): Promise<number[][]>;
   /**
    * Largest number of inputs per request, when the provider knows. Indexing honours it so pages
    * match what the provider actually does per round-trip — which is also how often progress moves.
@@ -127,15 +130,26 @@ function openAiFamilyAdapter(
   const root = baseUrl.replace(/\/+$/, '');
   let dims: number | null = null;
 
-  async function embed(texts: string[]): Promise<number[][]> {
+  async function embed(
+    texts: string[],
+    role: 'query' | 'document' = 'document',
+  ): Promise<number[][]> {
     if (texts.length === 0) return [];
     const out: number[][] = [];
     for (let i = 0; i < texts.length; i += OPENAI_BATCH) {
       const batch = texts.slice(i, i + OPENAI_BATCH);
+      const input =
+        role === 'query' && /(^|\/)qwen3-embedding(?:[.:-]|$)/i.test(model)
+          ? batch.map(
+              (text) =>
+                `Instruct: Retrieve relevant technical notes and code for this question\nQuery: ${text}`,
+            )
+          : batch;
       const res = await fetch(`${root}/embeddings`, {
         method: 'POST',
+        signal: AbortSignal.timeout(60_000),
         headers: { 'content-type': 'application/json', ...bearer(apiKey) },
-        body: JSON.stringify({ model, input: batch }),
+        body: JSON.stringify({ model, input }),
       });
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const json = (await res.json()) as { data?: Array<{ embedding?: number[] }> };
@@ -224,6 +238,7 @@ export async function createEmbeddingAdapter(
         config.model || BUILTIN_EMBEDDING_MODEL,
         config.cacheDir,
         onDownloadProgress,
+        config.localFilesOnly,
       );
     }
     case 'ollama':

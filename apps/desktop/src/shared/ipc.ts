@@ -1,7 +1,7 @@
 /**
  * The renderer↔main contract — one home for IPC channel names and the typed vault API the preload
  * bridge exposes on `window.vault`. The renderer imports only *types* from here and from
- * @brain/core (erased at build), never `fs` or core itself: all vault I/O happens in the main
+ * @brain/core (erased at build), never `fs` or core itself: vault I/O runs in main or its search
  * process (AGENTS.md architecture rule; app-architecture.md boundary rules).
  */
 import type {
@@ -25,7 +25,10 @@ import type {
   VaultEventType,
 } from '@brain/core';
 
+import type { Connection, ContextClient, MatchMode } from '@brain/core/hook-install';
 export const IPC = {
+  connections: 'agent:connections',
+  configureContext: 'agent:configure-context',
   startup: 'app:startup',
   appearance: 'app:appearance',
   appearanceChanged: 'app:appearance-changed',
@@ -60,6 +63,10 @@ export const IPC = {
   analyzeImport: 'vault:analyze-import',
   importStatus: 'vault:import-status',
   search: 'vault:search',
+  keywordSearch: 'vault:keyword-search',
+  appleStatus: 'apple:status',
+  summarise: 'apple:summarise',
+  indexUpdated: 'vault:index-updated',
   graph: 'vault:graph',
   recall: 'vault:recall',
   resolveLink: 'vault:resolve-link',
@@ -222,6 +229,8 @@ export interface CliStatus {
 }
 
 /** Snapshot of the index for the settings screen. */
+export type AppleStatus = 'unsupported' | 'pending' | 'disabled' | 'available';
+
 export interface IndexStats {
   notes: number;
   chunks: number;
@@ -229,6 +238,7 @@ export interface IndexStats {
   /** The embedding model currently configured (null when semantic search is off). */
   model: string | null;
   paused: boolean;
+  failed: boolean;
 }
 
 /**
@@ -344,6 +354,10 @@ export interface VaultApi {
   onImportStatus(listener: (status: ImportProgressStatus) => void): () => void;
   /** Search the vault (keyword, plus semantic when a provider is configured); ranked, with snippets. */
   search(query: string, limit?: number): Promise<SearchHit[]>;
+  appleStatus(): Promise<AppleStatus>;
+  summarise(hits: SearchHit[]): Promise<string | null>;
+  keywordSearch(query: string, limit?: number): Promise<{ hits: SearchHit[]; semantic: boolean }>;
+  onIndexUpdated(listener: () => void): () => void;
   /** The knowledge graph derived from the index — notes as nodes, tag + semantic + link edges. */
   graph(threshold?: number): Promise<GraphData>;
   /**
@@ -417,6 +431,8 @@ export interface VaultApi {
 
   // --- Global agent skill (ADR 0009) ---
   /** Install state of the vault contract per agent runtime (Claude Code, Codex, Gemini, …). */
+  connections(): Promise<Connection[]>;
+  configureContext(client: ContextClient, mode: MatchMode | null): Promise<Connection>;
   agentSkillStatus(): Promise<AgentSkillStatus[]>;
   /** Install (or update) the vault contract for one runtime by target id. */
   installAgentSkill(id: string): Promise<void>;

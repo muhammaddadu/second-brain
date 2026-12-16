@@ -4,15 +4,17 @@
  * global `brain` CLI install with status. All installs are explicit, reversible, and show exactly
  * where they write.
  */
-import { Bot, Check, Copy, Sparkles, TerminalSquare } from 'lucide-react';
+import { Check, Copy, Sparkles, TerminalSquare } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentSkillStatus, CliStatus, VaultInfo } from '../../../shared/ipc';
+import { AgentConnections } from './AgentConnections';
 import { RULE_TEMPLATES } from './rules-templates';
 
 export function AgentAccessSettings() {
   const [targets, setTargets] = useState<AgentSkillStatus[]>([]);
   const [cli, setCli] = useState<CliStatus | null>(null);
   const [info, setInfo] = useState<VaultInfo | null>(null);
+  const [error, setError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [rules, setRules] = useState('');
   const [savedRules, setSavedRules] = useState('');
@@ -72,9 +74,12 @@ export function AgentAccessSettings() {
 
   async function run(key: string, action: () => Promise<void>) {
     setBusy(key);
+    setError(false);
     try {
       await action();
       refresh();
+    } catch {
+      setError(true);
     } finally {
       setBusy(null);
     }
@@ -84,10 +89,8 @@ export function AgentAccessSettings() {
     <section className="mt-10">
       <h2 className="text-faint mb-2 text-xs font-medium tracking-wide uppercase">Agent access</h2>
       <p className="text-muted mb-4 max-w-prose text-sm leading-relaxed">
-        AI agents can read, search, and update this vault directly through its files. Every vault
-        carries an <code className="text-ink">AGENTS.md</code> guide at its root — the rules of
-        engagement (note format, folders &amp; tags, safe writes) — which the app keeps up to date
-        as features land, without overwriting your edits.
+        Write your rules here, then choose which agents can use them. Keep passwords and private
+        details out of these rules.
       </p>
 
       <div className="border-edge mb-3 flex flex-col gap-2 rounded-xl border p-4">
@@ -95,8 +98,8 @@ export function AgentAccessSettings() {
           Your rules (RULES.md)
         </label>
         <p className="text-muted text-xs leading-relaxed">
-          Conventions agents should follow before writing — where things go, naming, formatting. Not
-          sure where to start? Drop in a template and adapt it:
+          Tell agents what to save, where to put it and what to leave out. Choose a template to get
+          started.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {RULE_TEMPLATES.map((tpl) => (
@@ -129,83 +132,87 @@ export function AgentAccessSettings() {
         </span>
       </div>
 
-      <div className="border-edge mb-3 flex flex-col gap-3 rounded-xl border p-4">
-        <div className="flex items-center gap-2">
-          <Bot size={15} className="text-faint" />
-          <span className="text-ink text-sm font-medium">Teach your agents about vaults</span>
-        </div>
-        <p className="text-muted text-xs leading-relaxed">
-          Install the vault contract into each agent runtime you use, so any agent — in any folder —
-          knows how to work with a Second Brain vault. Each install is a single file you can remove
-          any time.
-        </p>
-        <div className="flex flex-col gap-2">
-          {targets.map((t) => (
-            <div
-              key={t.id}
-              className="flex flex-wrap items-center gap-2"
-              data-testid={`skill-${t.id}`}
-            >
-              <span className="text-ink w-28 shrink-0 text-sm">{t.name}</span>
-              <code className="text-faint min-w-0 flex-1 truncate text-[11px]" title={t.path}>
-                {t.path}
-              </code>
-              {t.installed && !t.outdated && (
-                <span className="text-faint flex items-center gap-1 text-xs">
-                  <Check size={13} className="text-green-700 dark:text-green-400" /> Installed
-                </span>
-              )}
-              {(!t.installed || t.outdated) && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void run(t.id, () => window.vault.installAgentSkill(t.id))}
-                  className="bg-accent text-accent-ink rounded-lg px-2.5 py-1 text-xs disabled:opacity-60"
-                >
-                  {busy === t.id ? 'Working…' : t.outdated ? 'Update' : 'Install'}
-                </button>
-              )}
-              {t.installed && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void run(t.id, () => window.vault.removeAgentSkill(t.id))}
-                  className="border-edge text-muted hover:text-ink rounded-lg border px-2.5 py-1 text-xs disabled:opacity-60"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {anySkillInstalled && (
-          <div className="border-edge/70 bg-surface/50 mt-1 flex flex-col gap-2 rounded-lg border p-3">
-            <span className="text-ink text-xs font-medium">Now try it</span>
-            <p className="text-muted text-xs leading-relaxed">
-              You don't call the skill by name — the agent finds it on its own. Just point it at
-              your vault. Open your agent in any folder and ask something like:
-            </p>
-            <div className="border-edge bg-raised flex items-start gap-2 rounded-lg border p-2.5">
-              <p className="text-ink flex-1 text-xs italic leading-relaxed">“{examplePrompt}”</p>
-              <button
-                type="button"
-                onClick={copyPrompt}
-                title="Copy prompt"
-                data-testid="copy-prompt"
-                className="text-muted hover:text-ink shrink-0"
+      <AgentConnections />
+      <details className="border-edge mb-3 rounded-xl border p-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          Install file instructions for other workflows
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
+          <p className="text-muted text-xs leading-relaxed">
+            These instructions explain how to read and edit vault files. They apply across projects.
+            They don’t add note excerpts to prompts.
+          </p>
+          <div className="flex flex-col gap-2">
+            {targets.map((t) => (
+              <div
+                key={t.id}
+                className="flex flex-wrap items-center gap-2"
+                data-testid={`skill-${t.id}`}
               >
-                {copied ? (
-                  <Check size={14} className="text-green-700 dark:text-green-400" />
-                ) : (
-                  <Copy size={14} />
+                <span className="text-ink w-28 shrink-0 text-sm">{t.name}</span>
+                <code className="text-faint min-w-0 flex-1 truncate text-[11px]" title={t.path}>
+                  {t.path}
+                </code>
+                {t.installed && !t.outdated && (
+                  <span className="text-faint flex items-center gap-1 text-xs">
+                    <Check size={13} className="text-green-700 dark:text-green-400" /> Installed
+                  </span>
                 )}
-              </button>
-            </div>
+                {(!t.installed || t.outdated) && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void run(t.id, () => window.vault.installAgentSkill(t.id))}
+                    className="bg-accent text-accent-ink rounded-lg px-2.5 py-1 text-xs disabled:opacity-60"
+                  >
+                    {busy === t.id ? 'Working…' : t.outdated ? 'Update' : 'Install'}
+                  </button>
+                )}
+                {t.installed && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void run(t.id, () => window.vault.removeAgentSkill(t.id))}
+                    className="border-edge text-muted hover:text-ink rounded-lg border px-2.5 py-1 text-xs disabled:opacity-60"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
-        )}
-      </div>
 
+          {anySkillInstalled && (
+            <div className="border-edge/70 bg-surface/50 mt-1 flex flex-col gap-2 rounded-lg border p-3">
+              <span className="text-ink text-xs font-medium">Now try it</span>
+              <p className="text-muted text-xs leading-relaxed">
+                Open your agent in any folder and try this prompt.
+              </p>
+              <div className="border-edge bg-raised flex items-start gap-2 rounded-lg border p-2.5">
+                <p className="text-ink flex-1 text-xs italic leading-relaxed">“{examplePrompt}”</p>
+                <button
+                  type="button"
+                  onClick={copyPrompt}
+                  title="Copy prompt"
+                  data-testid="copy-prompt"
+                  className="text-muted hover:text-ink shrink-0"
+                >
+                  {copied ? (
+                    <Check size={14} className="text-green-700 dark:text-green-400" />
+                  ) : (
+                    <Copy size={14} />
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
+      {error && (
+        <p role="alert" className="mb-3 text-sm">
+          Couldn’t update the file. Check the path and permissions, then try again.
+        </p>
+      )}
       {cli && (
         <div
           className="border-edge flex flex-col gap-3 rounded-xl border p-4"

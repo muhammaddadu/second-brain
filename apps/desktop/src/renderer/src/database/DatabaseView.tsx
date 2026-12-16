@@ -54,8 +54,19 @@ export function DatabaseView({
   useEffect(() => {
     void refresh();
     // Rows are notes — external/agent edits arrive via the watcher like everywhere else.
-    return window.vault.onVaultChange(() => void refresh());
-  }, [refresh]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = window.vault.onVaultChange(({ path }) => {
+      if (path.split('/').slice(0, -1).join('/') !== folder || timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        void refresh();
+      }, 150);
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [refresh, folder]);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);

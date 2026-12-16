@@ -13,6 +13,7 @@ As of [E3](../product/epics/E3-file-actions.md), the repo is a pnpm monorepo wit
 
 ```sh
 pnpm install
+pnpm build  # generate core types and the bundled agent commands
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
@@ -25,6 +26,22 @@ All four must pass before any change is done ([AGENTS.md → Commands](../../AGE
 - `pnpm test` — one-shot Vitest run across the workspace (core unit tests).
 - `pnpm test:e2e` — builds the app and drives real Electron with Playwright (needs a display).
 - `pnpm format` — apply Biome formatting fixes.
+
+## Choose a search model
+
+Keyword search works immediately, including titles and filenames. To search by meaning, open **Settings → Semantic search**, choose **Built-in**, select a model and download it once. Only the active vault is watched. The app checks for changes made while it was closed the next time you open it.
+
+| Local model | Approximate download | Expected note ranked first |
+| --- | ---: | ---: |
+| [MiniLM](https://huggingface.co/Xenova/all-MiniLM-L6-v2) | 24 MB | 9/12 |
+| [EmbeddingGemma](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) | 225 MB | 12/12 |
+| [EmbeddingGemma 2](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX) | 220 MB | 9/12 |
+
+These are direct cosine rankings on [12 synthetic English coding questions](../../packages/core/scripts/coding-questions.json) on an M1 Max, using quantised weights. The test excludes keyword ranking and uses no personal notes. MiniLM was quickest. Try it first if memory or battery life matters. To repeat the test offline after building, set `BRAIN_EMBED_CACHE` to the directory containing downloaded models and run `node packages/core/scripts/compare-models.mjs`. Missing models are skipped.
+
+If you already run Ollama or LM Studio, select it and use **Scan this machine**. Choose an embedding model, then test the connection. [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding) is an option for code. Its local server handles inference. A remote endpoint receives the text you send it. For model comparisons, use your own queries and check whether the note you wanted comes first.
+
+On eligible Macs with [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels) ready, you can summarise up to three search excerpts on demand. The helper uses the on-device model without tools. Check its answer against the linked notes. No summary is saved. Search still works if the model is unavailable.
 
 ## Developing against a vault
 

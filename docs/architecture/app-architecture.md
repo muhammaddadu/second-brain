@@ -12,7 +12,8 @@ pnpm workspace monorepo, TypeScript strict throughout (tooling fixed in E0 — s
 apps/
   desktop/          # E1 — Electron + React + Vite
     src/main/       #   Electron main process: index.ts (shell + IPC) composes config.ts,
-                    #   embedding-service.ts, agent-skill.ts, seed-notes.ts
+                    #   search-process.ts, agent-context.ts, agent-skill.ts and seed-notes.ts
+                    #   search-worker.ts owns the desktop index and embedding-service.ts
     src/preload/    #   typed IPC bridge (contextIsolation on)
     src/renderer/   #   React UI, grouped by feature: editor/ (BlockNote + diagrams),
                     #   sidebar/ (tree + dnd logic), search/ (⌘K + graph), settings/,
@@ -29,7 +30,7 @@ docs/               # this documentation tree
 
 The dependency direction is one-way: `apps/desktop`, `packages/cli`, `packages/mcp` → `packages/core` → disk. Concretely:
 
-- **Renderer never touches the filesystem.** All vault operations run in the Electron main process and cross to React via the typed preload/IPC bridge. No `fs`, no SQLite in the renderer.
+- **Renderer never touches the filesystem.** React uses the typed preload bridge. Main handles file operations through core, watches the active vault and resolves credentials. A utility process owns the desktop SQLite handle, search, graph and inference. A separate lazy Node worker runs Markdown conversion so loading BlockNote and jsdom cannot delay the window or conflict notifications.
 - **CLI and MCP contain no vault logic** — argument/tool parsing, formatting, and a core call. If a shell needs a loop or a decision about vault content, that belongs in core.
 - **Core knows nothing about its shells** — no Electron, CLI, or MCP imports in core; dependencies like the embedding provider are injected ([AGENTS.md](../../AGENTS.md) → Engineering Principles).
 

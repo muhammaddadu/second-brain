@@ -14,9 +14,9 @@
  *
  * [ADR 0014]: ../../../docs/adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { isRecallWorthwhile } from '@brain/core/ambient';
 import {
   decideHookOutcome,
@@ -24,6 +24,14 @@ import {
   readTextOrNull,
   resolveHookVault,
 } from '@brain/core/ambient-runtime';
+import {
+  configLocation,
+  HOOK_INSTALL_TARGETS,
+  planHookInstall,
+  readClientConfig,
+  renderInstallPlan,
+  writeClientConfig,
+} from '@brain/core/hook-install';
 import {
   HOOK_CLIENTS,
   HOOK_EVENT_KINDS,
@@ -33,7 +41,7 @@ import {
   renderHookResponse,
   supportsInjection,
 } from '@brain/core/hooks';
-import { HOOK_INSTALL_TARGETS, planHookInstall, renderInstallPlan } from './hook-install.js';
+import { RULES_FILE } from '@brain/core/paths';
 
 export interface HookIo {
   env: NodeJS.ProcessEnv;
@@ -97,13 +105,19 @@ function boolFlag(argv: string[], name: string): boolean {
  */
 async function installHooks(argv: string[], client: HookClient, io: HookIo): Promise<number> {
   const dryRun = boolFlag(argv, 'dry-run');
-  const plan = planHookInstall(
+  const configPath = configLocation(client, io.env.HOME ?? homedir(), io.env);
+  const current = await readClientConfig(configPath);
+  const proposed = planHookInstall(
     client,
-    await readTextOrNull(installConfigPath(client, io)),
+    current,
     flag(argv, 'vault') ?? io.env.BRAIN_VAULT,
     io.env.HOME,
   );
-
+  const plan = proposed && {
+    ...proposed,
+    configPath,
+    summary: proposed.summary.map((line) => line.replace(proposed.configPath, () => configPath)),
+  };
   if (!plan) {
     io.err(
       `brain-hook install: no known config location for '${client}'. Installable: ${Object.keys(HOOK_INSTALL_TARGETS).join(', ')}.`,
@@ -113,23 +127,16 @@ async function installHooks(argv: string[], client: HookClient, io: HookIo): Pro
 
   for (const line of renderInstallPlan(plan, dryRun)) io.out(line);
 
+  if (plan.invalid) return 1;
   if (!plan.changed || dryRun) return 0;
 
   try {
-    await mkdir(dirname(plan.configPath), { recursive: true });
-    await writeFile(plan.configPath, plan.contents, 'utf8');
+    await writeClientConfig(configPath, current, plan.contents);
   } catch (error) {
     io.err(`brain-hook install: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
   return 0;
-}
-
-/** Where the plan will read from — resolved the same way the plan resolves its write target. */
-function installConfigPath(client: HookClient, io: HookIo): string {
-  const target = HOOK_INSTALL_TARGETS[client];
-  if (!target) return '';
-  return join(io.env.HOME ?? homedir(), target.configPath);
 }
 
 /**
@@ -152,7 +159,12 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
       io.err(`brain-hook install: --client must be one of: ${HOOK_CLIENTS.join(', ')}`);
       return 1;
     }
-    return installHooks(argv, clientArg, io);
+    try {
+      return await installHooks(argv, clientArg, io);
+    } catch {
+      io.err('Unable to read the agent settings. No changes made.');
+      return 1;
+    }
   }
 
   // An unknown event or client is a misconfiguration, not a session-breaking error: say so on stderr
@@ -170,13 +182,24 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
 
   try {
     const parsed = parseHookStdin(clientArg, io.stdin, event);
-    if (!parsed) return 0;
+    if (!parsed || parsed.kind !== event) return 0;
 
     const vaultRoot = await resolveHookVault(
       parsed,
       flag(argv, 'vault') ?? io.env.BRAIN_VAULT,
       nodeAmbientDeps,
     );
+    if (boolFlag(argv, 'context-only') && parsed.kind === 'session-start') {
+      if (!vaultRoot) return 0;
+      const rules = await readTextOrNull(join(vaultRoot, RULES_FILE));
+      if (!rules?.trim()) return 0;
+      const response = renderHookResponse(parsed, {
+        effect: 'inject',
+        context: `The owner keeps a Second Brain vault at ${JSON.stringify(vaultRoot)}. Apply these rules only when working with this vault. Ask before writing unless the owner has authorised it.\n\n${rules.trim()}`,
+      });
+      if (response) io.out(response);
+      return 0;
+    }
     let outcome = await decideHookOutcome(parsed, vaultRoot, nodeAmbientDeps);
 
     // Recall is the one path that needs the search index. Reached by *dynamic* import and only when
@@ -193,7 +216,14 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
       isRecallWorthwhile(parsed.userPrompt)
     ) {
       const { recallForPrompt } = await import('./recall-hook.js');
-      const context = await recallForPrompt(vaultRoot, parsed.userPrompt, io.env);
+      const env = boolFlag(argv, 'context-only') ? {} : io.env;
+      const context = await recallForPrompt(
+        vaultRoot,
+        parsed.userPrompt,
+        env,
+        undefined,
+        Number(flag(argv, 'min-match') ?? 75),
+      );
       if (context) outcome = { effect: 'inject', context };
     }
 

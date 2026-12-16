@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./local-models": {
+      "types": "./dist/local-models.d.ts",
+      "default": "./dist/local-models.js"
+    },
     "./paths": {
       "types": "./dist/paths.d.ts",
       "default": "./dist/paths.js"
@@ -17,6 +21,10 @@
     "./wikilinks": {
       "types": "./dist/wikilinks.d.ts",
       "default": "./dist/wikilinks.js"
+    },
+    "./hook-install": {
+      "types": "./dist/hook-install.d.ts",
+      "default": "./dist/hook-install.js"
     },
     "./hooks": {
       "types": "./dist/hooks.d.ts",

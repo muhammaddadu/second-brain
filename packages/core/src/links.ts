@@ -26,21 +26,50 @@ export interface VaultLinks {
   notes: NoteRef[];
 }
 
-/** Read every note once, extract + resolve its wikilinks. O(n) reads — fine for a personal vault. */
-export async function collectVaultLinks(vault: Vault): Promise<VaultLinks> {
-  const paths = collectNotePaths(await listTree(vault.root));
-  const notes: NoteRef[] = [];
-  const targetsByNote: Array<{ from: string; targets: string[] }> = [];
-  for (const path of paths) {
-    try {
-      const { meta, text } = await readNoteText(vault, path);
-      const title = typeof meta.title === 'string' ? meta.title : undefined;
-      notes.push({ path, title });
-      targetsByNote.push({ from: path, targets: wikilinkTargets(text) });
-    } catch {
-      // A note that fails to read simply contributes no links.
-    }
+async function linkData(vault: Vault, path: string) {
+  try {
+    const { meta, text } = await readNoteText(vault, path);
+    return {
+      path,
+      title: typeof meta.title === 'string' ? meta.title : undefined,
+      targets: wikilinkTargets(text),
+    };
+  } catch {
+    return null;
   }
+}
+
+/** Cache only titles and raw targets. A rename can change the resolution of unchanged notes. */
+export function createLinkReader(vault: Vault) {
+  const entries = new Map<string, ReturnType<typeof linkData>>();
+  return {
+    invalidate(paths?: readonly string[]) {
+      if (!paths) entries.clear();
+      else for (const path of paths) entries.delete(path);
+    },
+    async collect(paths?: readonly string[]): Promise<VaultLinks> {
+      const notes: NoteRef[] = [];
+      const targetsByNote: Array<{ from: string; targets: string[] }> = [];
+      for (const path of paths ?? collectNotePaths(await listTree(vault.root))) {
+        const pending = entries.get(path) ?? linkData(vault, path);
+        entries.set(path, pending);
+        const note = await pending;
+        if (!note) continue;
+        notes.push({ path, title: note.title });
+        targetsByNote.push({ from: path, targets: note.targets });
+      }
+      return resolveLinks(notes, targetsByNote);
+    },
+  };
+}
+export function collectVaultLinks(vault: Vault): Promise<VaultLinks> {
+  return createLinkReader(vault).collect();
+}
+
+function resolveLinks(
+  notes: NoteRef[],
+  targetsByNote: Array<{ from: string; targets: string[] }>,
+): VaultLinks {
   const links: VaultLink[] = [];
   const unresolved: Array<{ from: string; target: string }> = [];
   for (const { from, targets } of targetsByNote) {
@@ -55,7 +84,11 @@ export async function collectVaultLinks(vault: Vault): Promise<VaultLinks> {
 
 /** Notes that link *to* `notePath` (its backlinks), with titles, sorted by path. */
 export async function getBacklinks(vault: Vault, notePath: string): Promise<NoteRef[]> {
-  const { links, notes } = await collectVaultLinks(vault);
+  return backlinksFromLinks(await collectVaultLinks(vault), notePath);
+}
+
+/** Reuse a shared link snapshot when the graph and backlinks are requested together. */
+export function backlinksFromLinks({ links, notes }: VaultLinks, notePath: string): NoteRef[] {
   const titleOf = new Map(notes.map((n) => [n.path, n.title]));
   const sources = new Set(links.filter((l) => l.to === notePath).map((l) => l.from));
   return [...sources].sort().map((path) => ({ path, title: titleOf.get(path) }));

@@ -4,6 +4,8 @@
 
 The desktop app is packaged with **electron-builder** from electron-vite's `out/`. You can build unsigned installers with no setup; signing/notarization are opt-in via environment variables.
 
+On macOS, an SDK of version 26 or later builds the optional Apple silicon helper in `out/native` with `xcrun`. The app skips it on unsupported systems. Use a current Xcode for releases. Test a packaged app with a temporary profile and synthetic Markdown vault. Open a note, run a local search, check Apple Intelligence availability and run a connected agent command after quitting. This catches dependencies that resolve in the workspace but are absent from the app bundle.
+
 ## Build environments
 
 The app builds in three flavours, defined once in [`apps/desktop/build/environments.cjs`](../../apps/desktop/build/environments.cjs). Each has a distinct **appId** and **product name**, so a Dev or Beta build installs *side by side* with production and keeps its own settings/recent-vaults (userData is keyed by appId). Non-production builds show a small **env badge** in the header.

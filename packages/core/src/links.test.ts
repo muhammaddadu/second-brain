@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { importMarkdownAsNote } from './import-export.js';
-import { collectVaultLinks, getBacklinks } from './links.js';
+import { collectVaultLinks, createLinkReader, getBacklinks } from './links.js';
 import { openVault, type Vault } from './vault.js';
 import { initVault } from './vault-init.js';
 
@@ -30,6 +30,15 @@ describe('vault links (wikilinks across notes)', () => {
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
+  });
+
+  it('re-resolves unchanged links after the target is removed', async () => {
+    const reader = createLinkReader(vault);
+    const target = 'People/Robert Kohler.note.json';
+    expect((await reader.collect()).links.length).toBe(2);
+    await rm(join(root, target));
+    reader.invalidate([target]);
+    expect((await reader.collect()).links).toEqual([]);
   });
 
   it('resolves links (path + title) and reports unresolved targets', async () => {

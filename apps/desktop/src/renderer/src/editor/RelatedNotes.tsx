@@ -27,7 +27,7 @@ export function RelatedNotes({
         })
         .catch(console.error);
     load();
-    const unsubscribe = window.vault.onVaultChange(load);
+    const unsubscribe = window.vault.onIndexUpdated(load);
     return () => {
       cancelled = true;
       unsubscribe();
@@ -43,7 +43,9 @@ export function RelatedNotes({
       </h2>
       <ul className="flex flex-col gap-1">
         {hits.map((hit) => {
-          const via = hit.via.map((e) => e.kind).join(' → ');
+          const via = hit.via
+            .map((e) => (e.kind === 'link' ? 'link' : `${e.kind} ${e.weight.toFixed(2)}`))
+            .join(' → ');
           return (
             <li key={hit.path}>
               <button

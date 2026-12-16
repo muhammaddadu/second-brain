@@ -14,8 +14,10 @@ import {
   type VaultChangePayload,
 } from '../shared/ipc';
 
+// StrictMode can mount App twice. Initialise just once per renderer load.
+let startup: ReturnType<VaultApi['startup']> | undefined;
 const vault: VaultApi = {
-  startup: () => ipcRenderer.invoke(IPC.startup),
+  startup: () => (startup ??= ipcRenderer.invoke(IPC.startup)),
   appearance: () => ipcRenderer.invoke(IPC.appearance),
   onAppearanceChange: (listener) => {
     const handler = (_event: unknown, appearance: Appearance) => listener(appearance);
@@ -65,6 +67,14 @@ const vault: VaultApi = {
     ipcRenderer.on(IPC.importStatus, handler);
     return () => ipcRenderer.removeListener(IPC.importStatus, handler);
   },
+  appleStatus: () => ipcRenderer.invoke(IPC.appleStatus),
+  summarise: (hits) => ipcRenderer.invoke(IPC.summarise, hits),
+  keywordSearch: (query, limit) => ipcRenderer.invoke(IPC.keywordSearch, query, limit),
+  onIndexUpdated: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IPC.indexUpdated, handler);
+    return () => ipcRenderer.removeListener(IPC.indexUpdated, handler);
+  },
   search: (query, limit) => ipcRenderer.invoke(IPC.search, query, limit),
   graph: (threshold) => ipcRenderer.invoke(IPC.graph, threshold),
   recall: (path, options) => ipcRenderer.invoke(IPC.recall, path, options),
@@ -109,6 +119,8 @@ const vault: VaultApi = {
   pauseIndexing: (paused) => ipcRenderer.invoke(IPC.pauseIndexing, paused),
   builtinModelReady: () => ipcRenderer.invoke(IPC.builtinModelReady),
   downloadBuiltinModel: () => ipcRenderer.invoke(IPC.downloadBuiltinModel),
+  connections: () => ipcRenderer.invoke(IPC.connections),
+  configureContext: (client, mode) => ipcRenderer.invoke(IPC.configureContext, client, mode),
   agentSkillStatus: () => ipcRenderer.invoke(IPC.agentSkillStatus),
   installAgentSkill: (id) => ipcRenderer.invoke(IPC.installAgentSkill, id),
   removeAgentSkill: (id) => ipcRenderer.invoke(IPC.removeAgentSkill, id),

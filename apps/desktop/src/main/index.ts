@@ -1,27 +1,24 @@
 /**
- * Electron main process: the only place vault I/O runs. Owns the app lifecycle (which vault is
+ * Electron main process and search process supervisor. Owns the app lifecycle (which vault is
  * open, first-run setup) and answers the renderer's IPC by forwarding to @brain/core. The renderer
  * never touches the filesystem — it talks only through the preload bridge (app-architecture.md).
  */
+
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   addProperty,
   analyzeSpreadsheet,
-  buildGraph,
-  collectVaultLinks,
   convertVault,
   createDatabase,
   createFolderWithUniqueName,
   createNote,
   createNoteWithUniqueName,
+  DATABASE_FILE,
   defaultNoteExtension,
-  type EdgeKind,
-  getBacklinks,
   hashNote,
   importFileAsNote,
   importSpreadsheetAsDatabase,
-  indexPath,
   initVault,
   isNoteFile,
   isSpreadsheet,
@@ -34,20 +31,18 @@ import {
   NoteConflictError,
   type NoteFormatId,
   noteExtensionOf,
-  openSearchIndex,
+  ORDER_FILE,
   openVault,
   type PropertyType,
   type ProviderKind,
+  type RecallRelatedOptions,
   readDatabase,
   readNote,
   readRules,
-  recallRelated,
-  reindexNote,
   renameFolder,
   renameNote,
-  resolveWikilink,
   restoreFromTrash,
-  type SearchIndex,
+  scanLocalProviders,
   setDefaultNoteFormat,
   setFolderOrder,
   setNoteTitle,
@@ -66,7 +61,6 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme } f
 import {
   type Appearance,
   type ConvertVaultOutcome,
-  type IndexStats,
   type IndexStatus,
   IPC,
   type ProviderSecretInput,
@@ -81,7 +75,9 @@ import {
   type VaultInfo,
 } from '../shared/ipc';
 import { APP_SCHEME } from '../shared/route';
+import { configureContext, connections } from './agent-context';
 import { agentSkillStatus, installAgentSkill, removeAgentSkill } from './agent-skill';
+import { appleStatus, summarise } from './apple-summary';
 import { addCliToPath, cliStatus, installCli, removeCli } from './cli-install';
 import {
   readConfig,
@@ -92,7 +88,8 @@ import {
   secretStorageAvailable,
   writeSecret,
 } from './config';
-import { createEmbeddingService } from './embedding-service';
+import { useMarkdownWorker } from './markdown-conversion';
+import { startSearch } from './search-process';
 import { seedStarterVault } from './seed-notes';
 import { checkForUpdates, initAutoUpdate, installUpdate } from './updater';
 
@@ -110,7 +107,12 @@ app.setName(APP_NAME);
 
 let currentVault: Vault | null = null;
 let watcher: VaultWatcher | null = null;
-let searchIndex: SearchIndex | null = null;
+let search: ReturnType<typeof startSearch> | null = null;
+
+function requireSearch() {
+  if (!search) throw new Error('No vault is open');
+  return search;
+}
 
 /** Push indexing status to every window so the UI can show progress. */
 function pushIndexStatus(status: IndexStatus): void {
@@ -118,15 +120,6 @@ function pushIndexStatus(status: IndexStatus): void {
     win.webContents.send(IPC.indexStatus, status);
   }
 }
-
-/** The embedding/semantic-search service — owns provider state + indexing; see ./embedding-service. */
-const embeddings = createEmbeddingService({
-  getIndex: () => searchIndex,
-  getSettings: readSettings,
-  readSecret,
-  pushStatus: pushIndexStatus,
-  builtinCacheDir: join(app.getPath('userData'), 'models'),
-});
 
 // --- Vault activation --------------------------------------------------------
 
@@ -161,39 +154,24 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
   // vault's recorded default. It also gitignores .brain/ when the folder is a git repo.
   const marker = await initVault(vaultPath, format ? { defaultFormat: format } : {});
   const vault = openVault(vaultPath, { defaultFormat: marker.defaultNoteFormat });
+  const previous = watcher;
+  search?.close();
   currentVault = vault;
-  if (watcher) {
-    await watcher.close();
-  }
-  // The derived search index (E4): open it, then bring it in line with the files incrementally
-  // (cheap on reopen — the hash gate skips unchanged notes). It stays live via the watcher below.
-  // Keep the vault's agent guide (AGENTS.md) present and current, without clobbering owner edits.
+  void previous?.close().catch(console.error);
   void syncAgentGuide(vault).catch((error) => console.error('agent guide sync failed', error));
-  searchIndex?.close();
-  const index = openSearchIndex(indexPath(vault));
-  searchIndex = index;
-  void (async () => {
-    await embeddings.refresh();
-    await embeddings.syncAndEmbed(vault, index); // keyword sync (fast) then embeddings (if configured)
-  })().catch((error) => console.error('index sync failed', error));
+  // Watch immediately. Conflict notifications do not depend on indexing or inference.
   watcher = watchVault(vault, async (change) => {
+    if (currentVault !== vault) return;
     let hash: string | undefined;
-    // Bind reindex to the index opened for *this* vault (captured), not the module-level handle: a
-    // vault switch reassigns `searchIndex`, and an in-flight callback must never write this vault's
-    // note into a different vault's index. The old index is closed on switch → its writes no-op.
     if (isNoteFile(change.path)) {
-      if (change.type === 'unlink') {
-        index.remove(change.path);
-      } else {
-        try {
-          hash = await hashNote(vault, change.path);
-          await reindexNote(vault, index, change.path);
-          void embeddings.runPass(index); // embed into *this* vault's index (captured), not the live one
-        } catch {
-          // File may have vanished between event and read; leave hash undefined.
-        }
-      }
+      search?.changed(change.path);
+      if (change.type !== 'unlink')
+        hash = await hashNote(vault, change.path).catch(() => undefined);
+    } else {
+      const name = change.path.split('/').at(-1);
+      if (name !== DATABASE_FILE && name !== ORDER_FILE) return;
     }
+    if (currentVault !== vault) return;
     const payload: VaultChangePayload = {
       type: change.type,
       path: change.path,
@@ -202,6 +180,9 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
     for (const win of BrowserWindow.getAllWindows()) {
       win.webContents.send(IPC.changed, payload);
     }
+  });
+  search = startSearch(infoOf(vault), watcher.ready, pushIndexStatus, () => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.indexUpdated);
   });
   rememberVault(vault.root);
   return infoOf(vault);
@@ -228,6 +209,8 @@ function registerHandlers(): void {
     // Consume any launch-time deep link (e.g. --route=settings) as the initial route.
     const route = pendingRoute ?? undefined;
     pendingRoute = null;
+    if (currentVault)
+      return { mode: 'ready', info: infoOf(currentVault), ...(route ? { route } : {}) };
     const fromEnv = process.env.BRAIN_VAULT;
     if (fromEnv) {
       return { mode: 'ready', info: await activateVault(fromEnv), ...(route ? { route } : {}) };
@@ -245,7 +228,7 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.recentVaults, () => validRecentVaults());
 
   ipcMain.handle(IPC.getSettings, (): Settings => readSettings());
-  ipcMain.handle(IPC.setSettings, (_event, patch: Partial<Settings>): Settings => {
+  ipcMain.handle(IPC.setSettings, async (_event, patch: Partial<Settings>): Promise<Settings> => {
     const saved = saveSettings(patch);
     nativeTheme.themeSource = saved.theme; // fires nativeTheme 'updated' → broadcastAppearance
     applyTranslucency();
@@ -253,7 +236,7 @@ function registerHandlers(): void {
     // An embedding-config change rebuilds the provider and (re)embeds against the current index —
     // so turning semantic search on/off or changing the model takes effect immediately.
     if (patch.embedding) {
-      void embeddings.refresh().then(() => embeddings.runPass());
+      await search?.refresh();
     }
     return saved;
   });
@@ -299,8 +282,6 @@ function registerHandlers(): void {
       // Every note's path changed, so reopen: fresh watcher, and the index rebuilt from the new
       // files (the old paths are gone). activateVault also refreshes AGENTS.md for the new format.
       const info = await activateVault(vault.root);
-      // Every note's path changed, so the index is rebuilt rather than synced.
-      await embeddings.rebuild(requireVault());
       return {
         converted: result.converted.length,
         skipped: result.skipped.length,
@@ -370,15 +351,11 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.setOrder, async (_event, folder: string, orderedNames: string[]) => {
     await setFolderOrder(requireVault(), folder, orderedNames);
   });
-  ipcMain.handle(IPC.resolveLink, (_event, target: string) => {
-    // Resolve against the index's note list (paths + titles) — no file reads, so link clicks are instant.
-    const notes = searchIndex ? searchIndex.graphNotes() : [];
-    return resolveWikilink(target, notes);
-  });
-  ipcMain.handle(IPC.backlinks, (_event, path: string) => getBacklinks(requireVault(), path));
-  ipcMain.handle(IPC.noteRefs, () =>
-    (searchIndex ? searchIndex.graphNotes() : []).map((n) => ({ path: n.path, title: n.title })),
+  ipcMain.handle(IPC.resolveLink, (_event, target: string) =>
+    requireSearch().call('resolveLink', target),
   );
+  ipcMain.handle(IPC.backlinks, (_event, path: string) => requireSearch().call('backlinks', path));
+  ipcMain.handle(IPC.noteRefs, () => requireSearch().call('noteRefs'));
   ipcMain.handle(IPC.createNoteFromLink, async (_event, target: string) => {
     const vault = requireVault();
     const trimmed = target.trim().replace(/^\.?\//, '');
@@ -431,7 +408,8 @@ function registerHandlers(): void {
           win.webContents.send(IPC.importStatus, status);
       };
       // Pause the (expensive) embedding pass during a bulk import; resume once, at the end.
-      embeddings.setPaused(true);
+      const active = requireSearch();
+      void active.call('importing', true).catch(console.error);
       const results = [];
       try {
         for (let i = 0; i < files.length; i += 1) {
@@ -463,13 +441,18 @@ function registerHandlers(): void {
         }
       } finally {
         pushImport({ state: 'idle', done: 0, total: 0, label: '' });
-        embeddings.setPaused(false); // resume → one embedding pass over everything just imported
+        void active.call('importing', false).catch(console.error);
       }
       return results;
     },
   );
   ipcMain.handle(IPC.search, (_event, query: string, limit?: number) =>
-    searchIndex ? embeddings.search(searchIndex, query, limit) : [],
+    requireSearch().call('search', query, limit),
+  );
+  ipcMain.handle(IPC.appleStatus, appleStatus);
+  ipcMain.handle(IPC.summarise, (_event, hits) => summarise(hits));
+  ipcMain.handle(IPC.keywordSearch, (_event, query: string, limit?: number) =>
+    requireSearch().call('keywordSearch', query, limit),
   );
   // Databases (E8) — one-line forwards into core.
   ipcMain.handle(IPC.getDatabase, (_event, folder: string) => readDatabase(requireVault(), folder));
@@ -491,64 +474,42 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.listRows, (_event, folder: string) => listRows(requireVault(), folder));
   ipcMain.handle(IPC.listDatabases, () => listDatabases(requireVault()));
 
-  ipcMain.handle(IPC.graph, async (_event, threshold?: number) => {
-    if (!searchIndex) return { nodes: [], edges: [] };
-    const model = embeddings.provider()?.model;
-    // Explicit wikilinks (read from files) become link edges alongside tag/semantic similarity.
-    const { links } = await collectVaultLinks(requireVault());
-    return buildGraph(searchIndex, {
-      ...(model ? { model } : {}),
-      ...(typeof threshold === 'number' ? { threshold } : {}),
-      links,
-    });
-  });
-  ipcMain.handle(
-    IPC.recall,
-    async (
-      _event,
-      path: string,
-      options?: { hops?: number; kinds?: EdgeKind[]; limit?: number; threshold?: number },
-    ) => {
-      if (!searchIndex) {
-        return { seed: { path, title: path }, hops: options?.hops ?? 2, kinds: [], hits: [] };
-      }
-      const model = embeddings.provider()?.model;
-      return recallRelated(requireVault(), searchIndex, path, {
-        ...(typeof options?.hops === 'number' ? { hops: options.hops } : {}),
-        ...(options?.kinds ? { kinds: options.kinds } : {}),
-        ...(typeof options?.limit === 'number' ? { limit: options.limit } : {}),
-        ...(typeof options?.threshold === 'number' ? { threshold: options.threshold } : {}),
-        ...(model ? { model } : {}),
-      });
-    },
+  ipcMain.handle(IPC.graph, (_event, threshold?: number) =>
+    requireSearch().call('graph', threshold),
   );
-
-  // --- Embeddings / semantic-search provider management (ADR 0008) ---
-  ipcMain.handle(IPC.scanProviders, () => embeddings.scan());
-  ipcMain.handle(IPC.listModels, (_event, kind: ProviderKind) => embeddings.listModels(kind));
-  ipcMain.handle(IPC.testProvider, () => embeddings.test());
+  ipcMain.handle(IPC.recall, (_event, path: string, options?: RecallRelatedOptions) =>
+    requireSearch().call('recall', path, options),
+  );
+  ipcMain.handle(IPC.scanProviders, () => scanLocalProviders());
+  ipcMain.handle(IPC.listModels, async (_event, kind: ProviderKind) =>
+    requireSearch().call('listModels', kind, await readSecret(kind)),
+  );
+  ipcMain.handle(IPC.testProvider, () => requireSearch().call('testProvider'));
   ipcMain.handle(
     IPC.setEmbeddingSecret,
     async (_event, kind: ProviderKind, secret: ProviderSecretInput) => {
-      writeSecret(kind, secret);
-      await embeddings.refresh(); // pick up the new secret immediately
-      void embeddings.runPass(); // a valid key may unblock a provider that couldn't embed before
+      await writeSecret(kind, secret);
+      await search?.refresh();
     },
   );
   ipcMain.handle(IPC.hasEmbeddingSecret, (_event, kind: ProviderKind) =>
     Boolean(readConfig().secrets[kind]),
   );
   ipcMain.handle(IPC.secretStorageAvailable, () => secretStorageAvailable());
-  ipcMain.handle(IPC.rebuildIndex, async () => {
-    if (currentVault) await embeddings.rebuild(currentVault);
-  });
-  ipcMain.handle(IPC.clearSemanticIndex, () => embeddings.clearSemantic());
-  ipcMain.handle(IPC.indexStats, (): IndexStats => embeddings.stats());
-  ipcMain.handle(IPC.pauseIndexing, (_event, paused: boolean) => embeddings.setPaused(paused));
-  ipcMain.handle(IPC.builtinModelReady, (): boolean => embeddings.builtinReady());
-  ipcMain.handle(IPC.downloadBuiltinModel, () => embeddings.downloadBuiltin());
+  ipcMain.handle(IPC.rebuildIndex, () => requireSearch().call('rebuildIndex'));
+  ipcMain.handle(IPC.clearSemanticIndex, () => requireSearch().call('clearSemanticIndex'));
+  ipcMain.handle(IPC.indexStats, () => requireSearch().call('indexStats'));
+  ipcMain.handle(IPC.pauseIndexing, (_event, paused: boolean) =>
+    requireSearch().call('pauseIndexing', paused),
+  );
+  ipcMain.handle(IPC.builtinModelReady, () => requireSearch().call('builtinModelReady'));
+  ipcMain.handle(IPC.downloadBuiltinModel, () => requireSearch().call('downloadBuiltinModel'));
 
   // Global agent skill (ADR 0009).
+  ipcMain.handle(IPC.connections, () => connections(requireVault().root));
+  ipcMain.handle(IPC.configureContext, (_event, client, mode) =>
+    configureContext(client, requireVault().root, mode),
+  );
   ipcMain.handle(IPC.agentSkillStatus, () => agentSkillStatus());
   ipcMain.handle(IPC.installAgentSkill, (_event, id: string) => installAgentSkill(id));
   ipcMain.handle(IPC.removeAgentSkill, (_event, id: string) => removeAgentSkill(id));
@@ -745,6 +706,7 @@ app.whenReady().then(() => {
   const icon = devIcon();
   if (icon && process.platform === 'darwin') app.dock?.setIcon(icon);
   pendingRoute = extractRouteArg(process.argv); // open-to-page from launch args (CLI/deep link)
+  useMarkdownWorker();
   registerHandlers();
   buildAppMenu();
   createWindow();
@@ -762,6 +724,6 @@ app.on('window-all-closed', () => {
 
 // Release the derived index (and its WAL) cleanly on shutdown.
 app.on('will-quit', () => {
-  searchIndex?.close();
-  searchIndex = null;
+  search?.close();
+  void watcher?.close();
 });

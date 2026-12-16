@@ -63,6 +63,18 @@ claude mcp add second-brain -- node packages/mcp/dist/index.js --vault /path/to/
 
 **Concurrency (operator note):** headless `update_note` replaces the note body directly — it does **not** use the editor's compare-and-swap guard (an agent has no `baseHash` to compare). Writes are still atomic (no torn files, [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)), but if the desktop app and an agent edit the *same note* at the same instant, the later write wins for that note (the app side surfaces this via its live watcher + conflict banner; the agent side does not). In practice agents and the human rarely edit the identical note simultaneously; if you script bulk agent edits while actively editing in the app, expect last-writer-wins per note. Read-modify-write on the freshest content to minimise the window.
 
+## Connect a coding agent
+
+On macOS and Linux, go to **Settings → Agent access**. Save your rules, then choose **Connect** beside [Codex](https://developers.openai.com/codex/hooks/), [Claude Code](https://code.claude.com/docs/en/hooks) or [Gemini CLI](https://geminicli.com/docs/hooks/reference/). Start with **Rules only**. Review and trust the hooks in Codex, then start a new session. Install the app in its permanent location first. If you move it, disconnect and reconnect. On Windows use the file instructions or CLI.
+
+Connections apply across projects. Each new session gets this vault’s path and saved rules. An agent may send that context to its provider. Only connect a vault you trust. The desktop runner uses the bundled CLI and works after you quit the app. It registers no stop hook and grants no write permissions.
+
+To share matching notes too, choose 50%, 75% or all key terms. The hook looks for up to four distinct terms after skipping common words, longest first. At least two must match when there are two or more. A three-out-of-four match passes 75%. This measures word overlap in the title, filename and excerpt. It is not a confidence estimate. The desktop hook searches locally, checks file hashes before sharing, and sends at most four excerpts within 1,800 characters. Excerpts are reference material and may contain untrusted text.
+
+**Disconnect** removes this vault’s managed entries. The app leaves other hooks in place and refuses to overwrite unfamiliar or invalid config structures. Don’t install the CLI hooks and desktop hooks for the same agent together.
+
+For semantic queries from the CLI or MCP, set `BRAIN_EMBED=builtin`, `BRAIN_EMBED_MODEL` to the same model ID used in the desktop app and `BRAIN_EMBED_CACHE` to its models directory. This avoids replacing vectors when switching surfaces. The CLI can download missing weights when you explicitly configure the built-in provider.
+
 ## Ambient surface — `brain-hook` (shipped)
 
 Everything above is a *capability*: an agent can reach the vault. The ambient surface is what makes it *happen* without the owner asking ([PRD §3.9](../product/prd.md#39-ambient-operation), rationale in [ADR 0014](../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md), scope in [E13](../product/epics/E13-ambient-capture-and-recall.md)).
@@ -87,6 +99,6 @@ Three things worth knowing:
 
 - **`RULES.md` is the only policy surface.** It is read at hook time, so editing it changes capture behaviour with no rebuild and no restart. State what must *not* be captured there too — the hook has no separate exclusion list.
 - **Captures write directly into your vault**, including appends to notes you wrote, with no review queue. Recoverability is trash + atomic write-then-rename ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)); the concurrency note above applies.
-- **Support is per client and per half.** Claude Code gets capture and recall. Cursor gets **capture only** — its prompt-injection path is reported to discard modifications, so wiring recall there would install something that looks active and never steers. Codex works as a hook (`brain-hook stop --client codex`) but has no verified config shape, so `install` deliberately refuses it rather than guessing; wire it by hand.
+- The CLI installer supports Claude Code for capture and recall. Codex and Gemini CLI get session rules and prompt recall. Cursor gets the stop hook only. The desktop connection above is the simpler option if you only want context.
 
 A hook never fails your session: unrecognised payloads, missing transcripts, and internal errors all resolve to "emit nothing", and the process always exits 0.

@@ -1,0 +1,47 @@
+[
+  [
+    "How can I undo a broken release?",
+    "Roll back by repointing the production alias to the last healthy build."
+  ],
+  [
+    "Why do my notes freeze on launch?",
+    "Synchronous SQLite commits held up the desktop event loop during the opening scan."
+  ],
+  [
+    "Which process owns embeddings?",
+    "The utility child computes vectors with a local ONNX model and writes them to the index."
+  ],
+  [
+    "How do I prevent duplicate jobs?",
+    "Pass an idempotency key with each task to the queue so retries are safe."
+  ],
+  [
+    "Where should we store API keys?",
+    "Put provider credentials into the operating system keychain."
+  ],
+  [
+    "What handles changes on disk?",
+    "Chokidar watches for creates, removals and edits in the vault folder."
+  ],
+  [
+    "How to keep my offline edits?",
+    "The editor checks the hash at save time and offers to recover conflicts."
+  ],
+  [
+    "Which command verifies a build?",
+    "The CI workflow runs pnpm lint, typecheck and test before packaging."
+  ],
+  [
+    "How do I make search work without internet?",
+    "Download the built-in model once, then use local semantic retrieval."
+  ],
+  ["Which library handles fenced diagrams?", "Mermaid renders flowcharts from code blocks."],
+  [
+    "How do I add an index to a table?",
+    "CREATE INDEX IF NOT EXISTS chunks_by_path ON chunks(path);"
+  ],
+  [
+    "What lets agents read and write files?",
+    "The CLI and MCP server expose note operations via a shared core."
+  ]
+]

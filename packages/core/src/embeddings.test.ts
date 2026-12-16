@@ -7,6 +7,7 @@ import {
   fuseRankings,
   scanLocalProviders,
 } from './embeddings.js';
+import { BUILTIN_EMBEDDING_MODEL, GEMMA_2, localInput, MINILM } from './local-models.js';
 
 describe('cosineSimilarity', () => {
   it('is 1 for identical directions, 0 for orthogonal, and safe for mismatched/zero', () => {
@@ -128,5 +129,16 @@ describe('scanLocalProviders', () => {
     expect(ollama?.status).toBe('running');
     expect(ollama?.models).toContain('nomic-embed-text');
     expect(lmstudio?.status).toBe('connection-failed');
+  });
+});
+
+describe('local retrieval prompts', () => {
+  it('uses asymmetric prompts for Gemma and plain inputs for MiniLM', () => {
+    for (const model of [BUILTIN_EMBEDDING_MODEL, GEMMA_2]) {
+      expect(localInput(model, 'abc', 'document')).toBe('title: none | text: abc');
+      expect(localInput(model, 'abc', 'query')).toBe('task: search result | query: abc');
+    }
+    expect(localInput(MINILM, 'abc', 'query')).toBe('abc');
+    expect(localInput(MINILM, 'abc', 'document')).toBe('abc');
   });
 });

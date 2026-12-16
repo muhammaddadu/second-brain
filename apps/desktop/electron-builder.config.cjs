@@ -33,6 +33,7 @@ module.exports = {
   artifactName: `second-brain-${env.id}-\${version}-\${arch}.\${ext}`,
   files: [
     'out/**',
+    '!out/native/**',
     'package.json',
     '!**/*.{map,ts,tsx}',
     '!**/{tsconfig.json,tsconfig.*.json,vite.config.*,electron.vite.config.*}',
@@ -49,6 +50,7 @@ module.exports = {
     '**/node_modules/sharp/**',
   ],
   mac: {
+    extraResources: [{ from: 'out/native', to: 'native' }],
     category: 'public.app-category.productivity',
     target: [
       { target: 'dmg', arch: ['arm64', 'x64'] },

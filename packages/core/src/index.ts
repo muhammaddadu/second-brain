@@ -69,6 +69,7 @@ export {
 } from './embeddings.js';
 export { BEDROCK_EMBEDDING_MODELS } from './embeddings-bedrock.js';
 export { embeddingAdapterFromEnv } from './embeddings-env.js';
+export { localModelReady } from './embeddings-local.js';
 export {
   CURRENT_ENVELOPE_VERSION,
   getTags,
@@ -113,12 +114,14 @@ export {
 } from './import-export.js';
 export { IMPORTABLE_EXTENSIONS, type ImportResult, importFileAsNote } from './import-file.js';
 export {
+  backlinksFromLinks,
   collectVaultLinks,
+  createLinkReader,
   getBacklinks,
   type VaultLink,
   type VaultLinks,
 } from './links.js';
-export { blocksToMarkdown, markdownToBlocks } from './markdown.js';
+export { blocksToMarkdown, markdownToBlocks, setMarkdownConverter } from './markdown.js';
 export {
   markdownToPlainText,
   parseMarkdownNote,

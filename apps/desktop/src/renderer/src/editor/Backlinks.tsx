@@ -28,7 +28,7 @@ export function Backlinks({
         })
         .catch(console.error);
     load();
-    const unsubscribe = window.vault.onVaultChange(load);
+    const unsubscribe = window.vault.onIndexUpdated(load);
     return () => {
       cancelled = true;
       unsubscribe();

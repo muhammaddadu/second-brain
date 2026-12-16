@@ -4,6 +4,14 @@
 
 **Status: built** — traces to [PRD §3.3–§3.5](../product/prd.md). All planned epics (E0–E9) have shipped: the desktop app and core (vault ops, watcher, conflict guard, Markdown import/export), the derived index/search leg (keyword FTS + optional semantic embeddings, hybrid-ranked — [ADR 0006](../adr/0006-wasm-sqlite-for-derived-index.md)/[0007](../adr/0007-embeddings-provider-config-and-vector-storage.md)/[0008](../adr/0008-embedding-provider-adapters-and-discovery.md)), the **knowledge-graph view**, the **`brain` CLI**, the **`brain-mcp` MCP server** (thin surfaces over core), databases, and wikilinks. The app is packaged for distribution ([ADR 0011](../adr/0011-packaging-and-distribution-electron-builder.md)).
 
+## Background search
+
+Opening a vault starts a watcher and returns control to the editor. Once the watcher is ready, the search process checks files against their stored hashes. It prunes offline deletions in one transaction. Opening the same vault still checks the files because other tools can edit them while the app is closed.
+
+Main sends conflict notifications separately and groups changed paths in 100 ms windows. The search process reads each path’s final state and serialises writes. It caches link targets and re-resolves them when notes change. The index only needs new vectors for changed passages or a different model. A late embedding can only be saved against the same text and active provider.
+
+Keyword results appear first. The palette waits briefly before asking for semantic results and keeps the selected note fixed once you start navigating. Pausing embeddings leaves keyword search running. Closing the last window on macOS leaves the app running. Quitting stops the watcher and workers. On Windows and Linux closing the last window quits the app.
+
 ## Shape
 
 Everything is a shell over one core library; the vault directory on disk is the single source of truth, and the search index is derived from it.
@@ -11,7 +19,7 @@ Everything is a shell over one core library; the vault directory on disk is the 
 ```mermaid
 graph TD
     subgraph Surfaces
-        APP["Desktop app (Electron)<br/>React + BlockNote renderer<br/>core runs in main process, UI via IPC"]
+        APP["Desktop app (Electron)<br/>React + BlockNote renderer<br/>main + search process + Markdown worker"]
         CLI["brain CLI<br/>headless, scriptable"]
         MCP["MCP server (stdio)<br/>tools for agents"]
     end

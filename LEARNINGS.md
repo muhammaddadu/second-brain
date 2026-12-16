@@ -150,3 +150,19 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The dependency upgrade built and typechecked, but Markdown conversion failed across core tests.
 **Why:** The new server editor accepts an omitted document at construction and only reports the missing DOM when a conversion runs.
 **Fix / Correct approach:** Load the server editor and its DOM helper lazily, pass a shared document at construction and verify real Markdown round trips through both core and Electron.
+
+## Test the packaged search and Markdown workers (2026-12-16)
+
+**What went wrong:** Splitting the main bundle introduced a duplicate top-level `require`. A subsequent packaged Markdown smoke test found a missing `y-prosemirror` import even though workspace tests passed.
+
+**Why:** The bundler injects its own loader. The workspace also resolves optional BlockNote peers that the packaged app can omit.
+
+**Fix / Correct approach:** Scope the SQLite loader to the open function, give the CLI loader its own name and declare the Yjs peers directly. Keep the ambient import guard effective. Test opening a Markdown note, embedding it offline and running the bundled hooks in a packaged app with an isolated profile.
+
+## Reconcile deleted notes in one transaction (2026-12-16)
+
+**What went wrong:** Offline deletions blocked startup even with embeddings disabled. A rebuild could also reuse chunk IDs while older vectors were still present.
+
+**Why:** Pruning committed several writes per missing file on the main thread. SQLite can reuse a deleted row ID before an in-flight provider returns.
+
+**Fix / Correct approach:** Run reconciliation in the search process and batch pruning with the scan. Clear vectors during rebuilds and verify the text and active provider before saving delayed results. Test both the event loop and the correctness of the refreshed index.

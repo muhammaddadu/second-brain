@@ -18,9 +18,17 @@ import {
   fuseRankings,
 } from './embeddings.js';
 import { noteFormatForPath } from './note-format.js';
-import { BRAIN_DIR, INDEX_DB, noteTitle, SNIPPET_CLOSE, SNIPPET_OPEN } from './paths.js';
+import {
+  BRAIN_DIR,
+  INDEX_DB,
+  NOTE_EXTENSIONS,
+  noteDisplayName,
+  noteTitle,
+  SNIPPET_CLOSE,
+  SNIPPET_OPEN,
+} from './paths.js';
 import { collectNotePaths, listTree } from './tree.js';
-import type { Vault } from './vault.js';
+import { resolveNotePath, type Vault } from './vault.js';
 
 // node-sqlite3-wasm is CommonJS and its ambient .d.ts doesn't export cleanly under NodeNext ESM;
 // require it and type the exact surface we use (avoids interop guesswork and documents the contract).
@@ -37,7 +45,6 @@ interface SqliteDatabase {
 interface Sqlite3Module {
   Database: new (filename?: string) => SqliteDatabase;
 }
-const require = createRequire(import.meta.url);
 
 /** Longest chunk we index; longer note text is split on line boundaries into pieces this size. */
 const MAX_CHUNK_CHARS = 1000;
@@ -53,6 +60,7 @@ export interface SearchHit {
   snippet: string;
   score: number;
   /** How the note matched — set by {@link hybridSearch} so UIs can show that semantics contributed. */
+  similarity?: number;
   matched?: 'keyword' | 'semantic' | 'both';
 }
 
@@ -86,7 +94,7 @@ export interface SearchIndex {
   /** How many chunks still need an embedding for `model` (for progress). */
   pendingCount(model: string): number;
   /** Store one chunk's vector for `model`. */
-  setEmbedding(chunkId: number, model: string, vec: number[]): void;
+  setEmbedding(chunkId: number, model: string, vec: number[], expectedText?: string): void;
   /** Semantic search: distinct notes ranked by cosine similarity to `queryVec` for `model`. */
   semanticHits(queryVec: number[], model: string, limit?: number): SearchHit[];
   /** All indexed notes with their tags — the nodes of the knowledge graph. */
@@ -155,6 +163,7 @@ function dedupeByPath(ranked: SearchHit[], limit: number): SearchHit[] {
 
 /** Open (creating if needed) the derived index for a vault's `.brain/index.db`. */
 export function openSearchIndex(dbPath: string): SearchIndex {
+  const require = createRequire(import.meta.url);
   const { Database } = require('node-sqlite3-wasm') as Sqlite3Module;
   const db = new Database(dbPath);
   db.exec(`
@@ -170,6 +179,9 @@ export function openSearchIndex(dbPath: string): SearchIndex {
   // in-flight syncIndex is mid-loop (awaiting a file read). Rather than throw "Database already
   // closed", closed-index operations become safe no-ops — the superseding index owns the work.
   let open = true;
+  // A provider can finish while a watcher batch is awaiting file reads. Serialize transactions
+  // on this handle only. Provider/network work always runs outside the write queue.
+  let writes = Promise.resolve();
 
   function remove(path: string): void {
     if (!open) return;
@@ -215,18 +227,24 @@ export function openSearchIndex(dbPath: string): SearchIndex {
     },
     clear(): void {
       if (!open) return;
-      db.exec('DELETE FROM chunks_fts; DELETE FROM chunks; DELETE FROM notes;');
+      db.exec(
+        'DELETE FROM embeddings; DELETE FROM chunks_fts; DELETE FROM chunks; DELETE FROM notes;',
+      );
     },
-    async transaction(fn: () => Promise<void>): Promise<void> {
-      if (!open) return;
-      db.exec('BEGIN');
-      try {
-        await fn();
-        if (open) db.exec('COMMIT'); // a mid-run close() aborts the txn; nothing to commit
-      } catch (error) {
-        if (open) db.exec('ROLLBACK');
-        throw error;
-      }
+    transaction(fn: () => Promise<void>): Promise<void> {
+      const next = writes.then(async () => {
+        if (!open) return;
+        db.exec('BEGIN');
+        try {
+          await fn();
+          if (open) db.exec('COMMIT');
+        } catch (error) {
+          if (open) db.exec('ROLLBACK');
+          throw error;
+        }
+      });
+      writes = next.catch(() => {}); // report to this caller without poisoning later batches
+      return next;
     },
     search(query: string, limit = 20): SearchHit[] {
       if (!open) return [];
@@ -258,7 +276,49 @@ export function openSearchIndex(dbPath: string): SearchIndex {
           score: -(typeof row.rank === 'number' ? row.rank : 0),
         };
       });
-      return dedupeByPath(candidates, limit);
+      // Include empty notes and filenames, even when the title is absent from the body.
+      // Prefer exact names, and preserve highlighted body snippets on overlapping hits.
+      const needle = query.trim();
+      // Strip registered suffixes before matching so "note" does not match every JSON file.
+      const stem = `CASE ${NOTE_EXTENSIONS.map(() => 'WHEN substr(path,-?)=? THEN substr(path,1,length(path)-?)').join(' ')} ELSE path END`;
+      const names = db.all(
+        `SELECT path,title,substr((SELECT text FROM chunks WHERE path=notes.path ORDER BY pos LIMIT 1),1,160) AS excerpt
+        FROM notes WHERE instr(lower(title),lower(?))>0 OR instr(lower(${stem}),lower(?))>0
+        ORDER BY title = ? COLLATE NOCASE DESC, length(title), path LIMIT ?`,
+        [
+          needle,
+          ...NOTE_EXTENSIONS.flatMap((ext) => [ext.length, ext, ext.length]),
+          needle,
+          needle,
+          limit,
+        ],
+      );
+      const bodies = new Map(
+        candidates
+          .slice()
+          .reverse()
+          .map((hit) => [hit.path, hit]),
+      );
+      const named: SearchHit[] = [];
+      for (const row of names) {
+        if (typeof row.path !== 'string') continue;
+        const body = bodies.get(row.path);
+        const title = noteTitle(row.path, row.title);
+        const hit = body ?? {
+          path: row.path,
+          title,
+          snippet: typeof row.excerpt === 'string' ? row.excerpt : '',
+          score: 0,
+        };
+        if (
+          [title, noteDisplayName(row.path)].some(
+            (name) => name.toLowerCase() === needle.toLowerCase(),
+          )
+        )
+          named.push(hit);
+        else if (!body) candidates.push(hit);
+      }
+      return dedupeByPath([...named, ...candidates], limit);
     },
     pendingChunks(model: string, limit: number): Array<{ id: number; text: string }> {
       if (!open) return [];
@@ -282,13 +342,14 @@ export function openSearchIndex(dbPath: string): SearchIndex {
       );
       return row && typeof row.n === 'number' ? row.n : 0;
     },
-    setEmbedding(chunkId: number, model: string, vec: number[]): void {
+    setEmbedding(chunkId: number, model: string, vec: number[], expectedText?: string): void {
       if (!open) return;
-      db.run('INSERT OR REPLACE INTO embeddings (chunk_id, model, vec) VALUES (?, ?, ?)', [
-        chunkId,
-        model,
-        encodeVector(vec),
-      ]);
+      // Row ids can be reused after a delete or edit while the provider is running.
+      db.run(
+        `INSERT OR REPLACE INTO embeddings (chunk_id, model, vec)
+         SELECT id, ?, ? FROM chunks WHERE id = ? AND (? IS NULL OR text = ?)`,
+        [model, encodeVector(vec), chunkId, expectedText ?? null, expectedText ?? null],
+      );
     },
     semanticHits(queryVec: number[], model: string, limit = 20): SearchHit[] {
       if (!open) return [];
@@ -403,7 +464,7 @@ export async function reindexNote(
 ): Promise<boolean> {
   let raw: string;
   try {
-    raw = await readFile(join(vault.root, relPath), 'utf8');
+    raw = await readFile(resolveNotePath(vault, relPath), 'utf8');
   } catch {
     index.remove(relPath);
     return false;
@@ -441,38 +502,38 @@ async function reindexSafely(vault: Vault, index: SearchIndex, relPath: string):
 
 /** Fully rebuild the index from the note files — proves the index is derived (delete + rebuild). */
 export async function rebuildIndex(vault: Vault, index: SearchIndex): Promise<void> {
-  index.clear();
   const paths = await vaultNotePaths(vault);
-  // One transaction for the whole rebuild — turns thousands of auto-commits into a single commit.
   await index.transaction(async () => {
+    index.clear();
     for (const path of paths) {
+      if (!index.isOpen()) return;
       await reindexSafely(vault, index, path);
     }
   });
 }
 
 /**
- * Bring the index in line with the files without a full rebuild: (re)index changed notes (the hash
- * gate skips unchanged ones, so this is cheap on reopen) and drop entries whose files are gone. This
- * is the on-open sync; {@link rebuildIndex} is the from-scratch path.
- *
- * The sync yields between notes, so a vault switch / HMR reload may close this index (and open a
- * newer one) mid-loop; it stops as soon as the index is closed, leaving the work to the newer index.
+ * Reconcile the entire vault on open, or just a batch of watcher paths. Read the final state
+ * from disk so a delete followed by a recreate cannot leave the note missing. Prune offline
+ * deletions inside the same transaction to avoid several synchronous commits per missing file.
  */
-export async function syncIndex(vault: Vault, index: SearchIndex): Promise<void> {
-  const present = new Set(await vaultNotePaths(vault));
-  // Batch the (re)index writes into one transaction — cheap when unchanged (hash gate skips), fast
-  // when a large vault is indexed for the first time. Bails if the index is closed (vault switch).
+export async function syncIndex(
+  vault: Vault,
+  index: SearchIndex,
+  changedPaths?: readonly string[],
+): Promise<void> {
+  const paths = new Set(changedPaths ?? (await vaultNotePaths(vault)));
   await index.transaction(async () => {
-    for (const path of present) {
+    for (const path of paths) {
       if (!index.isOpen()) return;
       await reindexSafely(vault, index, path);
     }
+    if (!changedPaths) {
+      for (const path of index.indexedPaths()) {
+        if (!paths.has(path)) index.remove(path);
+      }
+    }
   });
-  if (!index.isOpen()) return;
-  for (const path of index.indexedPaths()) {
-    if (!present.has(path)) index.remove(path);
-  }
 }
 
 /** Progress of the (async, network) embedding pass. */
@@ -494,8 +555,7 @@ function yieldToEventLoop(): Promise<void> {
  * 0007). This is the slow half of indexing — it reports progress and stops if the index is closed
  * (vault switch). Throws if the provider fails, so the caller can surface it.
  *
- * Two things here are about **not freezing the host** (this runs in the Electron main process, which
- * also serves every IPC call):
+ * Keep the host responsive, including the desktop search process:
  * - Each page's writes go in **one transaction**. Storing vectors one at a time means a WAL commit
  *   and fsync per chunk: measured at 26 s for 521 chunks with an instant embedder — i.e. the write
  *   path, not inference, was the cost, and the app appeared hung (see LEARNINGS).
@@ -513,8 +573,8 @@ export async function embedPending(
     onProgress?.({ done: 0, total: 0 });
     return;
   }
-  // Respect the provider's batch limit: the on-device adapter embeds 16 at a time, so pages of 64
-  // just delayed progress reporting by 4×.
+  onProgress?.({ done: 0, total });
+  // Report progress at the provider's batch limit, including smaller on-device batches.
   const pageSize = Math.max(1, Math.min(EMBED_PAGE, provider.maxBatch?.() ?? EMBED_PAGE));
   let done = 0;
   while (index.isOpen() && (shouldContinue?.() ?? true)) {
@@ -525,10 +585,11 @@ export async function embedPending(
     let stored = 0;
     // One commit for the page, not one per chunk.
     await index.transaction(async () => {
+      if (shouldContinue && !shouldContinue()) return;
       batch.forEach((chunk, i) => {
         const vec = vectors[i];
         if (vec) {
-          index.setEmbedding(chunk.id, provider.model, vec);
+          index.setEmbedding(chunk.id, provider.model, vec, chunk.text);
           stored += 1;
         }
       });
@@ -539,7 +600,6 @@ export async function embedPending(
     onProgress?.({ done: Math.min(done, total), total });
     await yieldToEventLoop();
   }
-  onProgress?.({ done: total, total });
 }
 
 /**
@@ -558,8 +618,9 @@ export async function hybridSearch(
   if (!provider) return keyword;
   let semantic: SearchHit[] = [];
   try {
-    const [queryVec] = await provider.embed([query]);
-    if (queryVec) semantic = index.semanticHits(queryVec, provider.model, limit);
+    const [queryVec] = await provider.embed([query], 'query');
+    if (queryVec)
+      semantic = index.semanticHits(queryVec, provider.model, limit).filter((hit) => hit.score > 0);
   } catch (error) {
     console.error('semantic search failed; falling back to keyword only', error);
     return keyword;
@@ -570,10 +631,17 @@ export async function hybridSearch(
     semantic.map((h) => h.path),
   );
   const byPath = new Map<string, SearchHit>();
-  for (const hit of semantic) byPath.set(hit.path, { ...hit, matched: 'semantic' });
+  for (const hit of semantic)
+    byPath.set(hit.path, { ...hit, similarity: hit.score, matched: 'semantic' });
   for (const hit of keyword) {
     // Keyword wins the snippet (it carries highlights); record when semantics also found the note.
-    byPath.set(hit.path, { ...hit, matched: byPath.has(hit.path) ? 'both' : 'keyword' });
+    const semanticHit = byPath.get(hit.path);
+    byPath.set(
+      hit.path,
+      semanticHit
+        ? { ...hit, matched: 'both', similarity: semanticHit.score }
+        : { ...hit, matched: 'keyword' },
+    );
   }
   return order
     .slice(0, limit)

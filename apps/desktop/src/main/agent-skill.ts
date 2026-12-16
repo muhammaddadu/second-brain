@@ -6,9 +6,10 @@
  * Adding a runtime = adding one registry entry. Install / update / remove are explicit owner
  * actions from Settings → Agent access.
  */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { AGENT_GUIDE_VERSION, agentGuideBody } from '@brain/core';
+import { readClientConfig, writeClientConfig } from '@brain/core/hook-install';
 import { app } from 'electron';
 import type { AgentSkillStatus } from '../shared/ipc';
 
@@ -34,13 +35,19 @@ const TARGETS: AgentTarget[] = [
   {
     id: 'claude',
     name: 'Claude Code',
-    file: () => join(app.getPath('home'), '.claude', 'skills', SKILL_NAME, 'SKILL.md'),
+    file: () =>
+      join(
+        process.env.CLAUDE_CONFIG_DIR ?? join(app.getPath('home'), '.claude'),
+        'skills',
+        SKILL_NAME,
+        'SKILL.md',
+      ),
     mode: 'own-file',
   },
   {
     id: 'codex',
     name: 'Codex CLI',
-    file: () => join(app.getPath('home'), '.codex', 'AGENTS.md'),
+    file: () => join(process.env.CODEX_HOME ?? join(app.getPath('home'), '.codex'), 'AGENTS.md'),
     mode: 'section',
   },
   {
@@ -69,12 +76,8 @@ function renderSection(): string {
   return `${SECTION_START(AGENT_GUIDE_VERSION)}\n\n${agentGuideBody()}\n${SECTION_END}\n`;
 }
 
-async function readIfExists(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, 'utf8');
-  } catch {
-    return null;
-  }
+function managedSkill(text: string) {
+  return text.startsWith(`---\nname: ${SKILL_NAME}\n`) && /^version:\s*\d+$/m.test(text);
 }
 
 /** Installed version found in a target's file, or null when not installed. */
@@ -88,7 +91,10 @@ function installedVersion(target: AgentTarget, text: string | null): number | nu
 export async function agentSkillStatus(): Promise<AgentSkillStatus[]> {
   return Promise.all(
     TARGETS.map(async (target) => {
-      const version = installedVersion(target, await readIfExists(target.file()));
+      const version = installedVersion(
+        target,
+        await readClientConfig(target.file()).catch(() => null),
+      );
       return {
         id: target.id,
         name: target.name,
@@ -103,29 +109,32 @@ export async function agentSkillStatus(): Promise<AgentSkillStatus[]> {
 export async function installAgentSkill(id: string): Promise<void> {
   const target = targetById(id);
   const path = target.file();
-  await mkdir(dirname(path), { recursive: true });
+  const current = await readClientConfig(path);
   if (target.mode === 'own-file') {
-    await writeFile(path, renderSkillFile(), 'utf8');
+    if (current !== null && !managedSkill(current)) throw new Error('Unrecognised skill file');
+    await writeClientConfig(path, current, renderSkillFile());
     return;
   }
-  // Shared file: replace our managed section if present, else append — the owner's text is sacred.
-  const existing = (await readIfExists(path)) ?? '';
+  const existing = current ?? '';
+  if (SECTION_START_RE.test(existing) && !SECTION_RE.test(existing))
+    throw new Error('Incomplete managed section');
   const next = SECTION_RE.test(existing)
-    ? existing.replace(SECTION_RE, `\n${renderSection()}`)
-    : `${existing.trimEnd()}${existing.trim() ? '\n\n' : ''}${renderSection()}`;
-  await writeFile(path, next, 'utf8');
+    ? existing.replace(SECTION_RE, () => `\n${renderSection()}`)
+    : `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}\n${renderSection()}`;
+  await writeClientConfig(path, current, next);
 }
 
 export async function removeAgentSkill(id: string): Promise<void> {
   const target = targetById(id);
   const path = target.file();
+  const existing = await readClientConfig(path);
+  if (existing === null) return;
   if (target.mode === 'own-file') {
-    await rm(dirname(path), { recursive: true, force: true });
+    if (!managedSkill(existing)) throw new Error('Unrecognised skill file');
+    // Other files in the folder may belong to the owner.
+    await rm(path);
     return;
   }
-  const existing = await readIfExists(path);
-  if (existing === null) return;
   const next = existing.replace(SECTION_RE, '\n');
-  // Only our section is removed; the rest of the owner's file stays byte-for-byte.
-  await writeFile(path, next.trim() ? next : '', 'utf8');
+  if (next !== existing) await writeClientConfig(path, existing, next.trim() ? next : '');
 }
