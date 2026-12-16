@@ -6,7 +6,7 @@ As of [E3](../product/epics/E3-file-actions.md), the repo is a pnpm monorepo wit
 
 ## Prerequisites
 
-- **Node ≥ 20** (developed on 24).
+- **Node 24 LTS** recommended (also supported on 22.13+ in the 22.x line and Node 26+).
 - **pnpm** (via `corepack enable`, or install directly). The repo pins `packageManager` in `package.json`.
 
 ## Install & verify

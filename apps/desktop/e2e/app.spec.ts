@@ -324,7 +324,9 @@ test('settings: enabling semantic search reveals the provider picker and config'
   const toggle = window.getByTestId('semantic-toggle');
   await expect(toggle).not.toBeChecked(); // off by default (private, no network)
 
-  await toggle.check();
+  // This controlled checkbox updates after the settings IPC round trip.
+  await toggle.click();
+  await expect(toggle).toBeChecked();
   // The provider picker appears; Built-in (on-device) is the default, so first run offers a
   // consent-gated download rather than silently fetching the model.
   await expect(window.getByRole('button', { name: /Ollama/ })).toBeVisible();
@@ -336,7 +338,8 @@ test('settings: enabling semantic search reveals the provider picker and config'
   await expect(window.getByTestId('test-connection')).toBeVisible();
 
   // Turn it back off so later tests (and the app's default) stay keyword-only.
-  await toggle.uncheck();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
   await expect(window.getByTestId('test-connection')).toHaveCount(0);
 
   await openNote('Journal', '2026-07-07');

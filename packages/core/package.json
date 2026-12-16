@@ -45,19 +45,22 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.1083.0",
-    "@blocknote/server-util": "^0.51.0",
-    "@huggingface/transformers": "^4.2.0",
-    "chokidar": "^4.0.0",
-    "mammoth": "^1.12.0",
-    "node-sqlite3-wasm": "^0.8.59",
+    "@aws-sdk/client-bedrock-runtime": "^3.1192.0",
+    "@blocknote/server-util": "^0.58.0",
+    "@huggingface/transformers": "^4.3.2",
+    "chokidar": "^6.0.1",
+    "mammoth": "^1.13.1",
+    "node-sqlite3-wasm": "^0.9.0",
     "pdf-parse": "^2.4.5",
-    "xlsx": "^0.18.5",
-    "yaml": "^2.9.0"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "@floating-ui/dom": "^1.8.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

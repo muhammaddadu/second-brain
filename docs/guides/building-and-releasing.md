@@ -83,6 +83,8 @@ A correctly notarized `.dmg` opens on any Mac with no security dialog — no `xa
 
 ### Windows / Linux
 
+Windows builds use NSIS. The workspace excludes the unused Squirrel.Windows peer and pins patched versions of the packaging dependencies through pnpm overrides. Recheck these overrides when updating electron-builder. The SheetJS parser comes from its upstream CDN with a SHA-512 digest in the lockfile.
+
 Windows Authenticode signing (to avoid the SmartScreen "unknown publisher" prompt) needs a separate code-signing certificate — not set up yet. Linux AppImage/deb are not signed.
 
 ## Cutting a release (CI)

@@ -2,7 +2,7 @@
  * Markdown ↔ BlockNote-blocks conversion, headless. The vault's resting format is native block
  * JSON (ADR 0001); Markdown is only an interchange format at the boundary. Core owns this
  * conversion so every surface behaves identically — done here with BlockNote's own headless
- * `ServerBlockNoteEditor` (no DOM/React) so the CLI and MCP server can convert with the app
+ * `ServerBlockNoteEditor` (with an isolated DOM) so the CLI and MCP server can convert with the app
  * closed. Conversion is intentionally lossy by BlockNote's definition; that loss is confined to
  * this boundary and never touches the stored file. See ADR 0003.
  */
@@ -26,7 +26,8 @@ let sharedEditor: Editor | undefined;
 async function editor(): Promise<Editor> {
   if (!sharedEditor) {
     const { ServerBlockNoteEditor: Server } = await import('@blocknote/server-util');
-    sharedEditor = Server.create();
+    const { getDocument } = await import('@blocknote/server-util/dom');
+    sharedEditor ??= Server.create({}, getDocument());
   }
   return sharedEditor;
 }

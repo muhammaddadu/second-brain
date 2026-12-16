@@ -13,8 +13,7 @@ import { createNote, defaultNoteExtension, titleToFilenameBase, type Vault } fro
 
 /** One import outcome: where the note landed (or why the file couldn't be converted). */
 export type ImportResult =
-  | { ok: true; path: string; title: string }
-  | { ok: false; file: string; reason: string };
+  { ok: true; path: string; title: string } | { ok: false; file: string; reason: string };
 
 /** Converts one file format into Markdown (the common intermediate before blocks). */
 interface FileConverter {

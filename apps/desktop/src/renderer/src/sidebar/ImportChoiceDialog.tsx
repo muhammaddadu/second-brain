@@ -25,36 +25,6 @@ export function ImportChoiceDialog({
     return () => prev?.focus?.();
   }, []);
 
-  const Option = ({
-    mode,
-    icon,
-    title,
-    blurb,
-  }: {
-    mode: 'database' | 'note';
-    icon: React.ReactNode;
-    title: string;
-    blurb: string;
-  }) => (
-    <button
-      type="button"
-      data-recommended={mode === recommend}
-      data-testid={`import-as-${mode}`}
-      onClick={() => onChoose(mode)}
-      className={`flex flex-1 flex-col gap-1 rounded-xl border p-3 text-left ${
-        mode === recommend ? 'border-accent bg-accent/5' : 'border-edge hover:border-accent/40'
-      }`}
-    >
-      <span className="text-ink flex items-center gap-2 text-sm font-medium">
-        {icon} {title}
-        {mode === recommend && (
-          <span className="text-accent ml-auto text-[10px] uppercase">Recommended</span>
-        )}
-      </span>
-      <span className="text-muted text-xs leading-relaxed">{blurb}</span>
-    </button>
-  );
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: click-catcher backdrop */}
@@ -75,12 +45,16 @@ export function ImportChoiceDialog({
         <p className="text-muted mt-1 text-xs leading-relaxed">{plans[0]?.reason}</p>
         <div className="mt-4 flex gap-3">
           <Option
+            recommend={recommend}
+            onChoose={onChoose}
             mode="database"
             icon={<Database size={15} className="text-accent" />}
             title="Database"
             blurb="A folder of rows you can sort, filter, and view as a board. Best for lists you'll work with."
           />
           <Option
+            recommend={recommend}
+            onChoose={onChoose}
             mode="note"
             icon={<FileText size={15} className="text-accent" />}
             title="Note"
@@ -100,3 +74,37 @@ export function ImportChoiceDialog({
     </div>
   );
 }
+
+const Option = ({
+  mode,
+  recommend,
+  onChoose,
+  icon,
+  title,
+  blurb,
+}: {
+  recommend: FileImportPlan['recommendation'];
+  onChoose: (mode: 'database' | 'note') => void;
+  mode: 'database' | 'note';
+  icon: React.ReactNode;
+  title: string;
+  blurb: string;
+}) => (
+  <button
+    type="button"
+    data-recommended={mode === recommend}
+    data-testid={`import-as-${mode}`}
+    onClick={() => onChoose(mode)}
+    className={`flex flex-1 flex-col gap-1 rounded-xl border p-3 text-left ${
+      mode === recommend ? 'border-accent bg-accent/5' : 'border-edge hover:border-accent/40'
+    }`}
+  >
+    <span className="text-ink flex items-center gap-2 text-sm font-medium">
+      {icon} {title}
+      {mode === recommend && (
+        <span className="text-accent ml-auto text-[10px] uppercase">Recommended</span>
+      )}
+    </span>
+    <span className="text-muted text-xs leading-relaxed">{blurb}</span>
+  </button>
+);
