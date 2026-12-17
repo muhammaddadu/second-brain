@@ -236,21 +236,17 @@ input,
   scrollbar-gutter: stable;
 }
 
-/*
- * Blend the BlockNote editor into the paper surface — by default its Mantine theme paints a stark
- * white card. Map its CSS variables to our tokens and inherit our font.
- */
-.bn-container {
-  --bn-colors-editor-background: transparent;
-  --bn-colors-editor-text: var(--ink);
-  --bn-colors-side-menu: var(--faint);
-  --bn-colors-menu-text: var(--ink);
-  --bn-colors-menu-background: var(--raised);
-  --bn-colors-hovered-background: var(--surface);
-  --bn-colors-selected-background: color-mix(in oklab, var(--accent) 18%, transparent);
-  --bn-colors-border: var(--edge);
-  --bn-font-family: var(--font-sans);
-  background-color: transparent;
+/* BlockNote resolves its editor and floating controls on separate theme roots. */
+:root .bn-root[data-color-scheme] {
+  --bn-background-color-editor: var(--paper);
+  --bn-text-color-primary: var(--ink);
+  --bn-text-color-menu: var(--ink);
+  --bn-background-color-menu: var(--raised);
+  --bn-background-color-hovered: var(--surface);
+  --bn-text-color-selected: var(--ink);
+  --bn-background-color-selected: color-mix(in oklab, var(--accent) 18%, var(--paper));
+  --bn-border-color: var(--edge);
+  --bn-font-family-default: var(--font-sans);
 }
 
 .bn-editor {

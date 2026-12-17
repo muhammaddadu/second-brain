@@ -15,8 +15,9 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { Appearance, IndexStatus, VaultInfo } from '../../shared/ipc';
+import type { IndexStatus, VaultInfo } from '../../shared/ipc';
 import { DEFAULT_ROUTE, type Route, routeFromUrl } from '../../shared/route';
+import { EditorTheme, useAppearance } from './appearance';
 import { DatabaseView } from './database/DatabaseView';
 import { NoteView } from './editor/NoteView';
 import { GraphView } from './search/GraphView';
@@ -51,23 +52,9 @@ type Phase =
   | { name: 'setup'; recent: { name: string; path: string }[]; suggestedPath: string }
   | { name: 'ready'; info: VaultInfo; route?: string };
 
-/** Stamp the OS appearance onto <html> so CSS adapts (theme, translucency, platform layout). */
-function useAppearance() {
-  useEffect(() => {
-    function apply(a: Appearance) {
-      const el = document.documentElement;
-      el.dataset.theme = a.theme;
-      el.dataset.translucent = String(a.translucent);
-      el.dataset.platform = a.platform;
-    }
-    window.vault.appearance().then(apply).catch(console.error);
-    return window.vault.onAppearanceChange(apply);
-  }, []);
-}
-
 export function App() {
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
-  useAppearance();
+  const theme = useAppearance();
 
   useEffect(() => {
     window.vault
@@ -99,12 +86,14 @@ export function App() {
     );
   }
   return (
-    <Workspace
-      key={phase.info.root}
-      info={phase.info}
-      initialRoute={phase.route}
-      onSwitch={(info) => setPhase({ name: 'ready', info })}
-    />
+    <EditorTheme value={theme}>
+      <Workspace
+        key={phase.info.root}
+        info={phase.info}
+        initialRoute={phase.route}
+        onSwitch={(info) => setPhase({ name: 'ready', info })}
+      />
+    </EditorTheme>
   );
 }
 

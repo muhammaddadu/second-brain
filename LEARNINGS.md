@@ -190,3 +190,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** On a narrow viewport, a screenshot opened in a modal but keyboard users could not pan across it.
 **Why:** The close button received focus and the horizontal scroll area had no tab stop.
 **Fix / Correct approach:** Make the labelled scroll area focusable and give it a visible inset outline. Test Tab, arrow keys, Escape and focus return with the dialog open at phone width.
+
+## Test the editor surface after BlockNote upgrades (2026-12-17)
+
+**What went wrong:** The note body showed a white rectangle on the paper background, even after switching to dark mode.
+**Why:** BlockNote 0.58 resolves new colour variables on its theme roots. Our previous overrides no longer applied, and the editor read the OS preference once at launch.
+**Fix / Correct approach:** Use the current theme variables and pass the app’s resolved theme to the editors. Compare the actual writing surface with its container in both themes in the Electron test.

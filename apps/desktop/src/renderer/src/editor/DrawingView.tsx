@@ -7,7 +7,8 @@ import {
 } from '@excalidraw/excalidraw';
 import type { ExcalidrawProps } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { EditorTheme } from '../appearance';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
 
 const SAVE_DELAY = 650;
@@ -29,6 +30,7 @@ async function openScene(path: string) {
 }
 
 export default function DrawingView({ path, root }: { path: string; root: string }) {
+  const theme = useContext(EditorTheme);
   const [loaded, setLoaded] = useState<Awaited<ReturnType<typeof openScene>>>();
   const [error, setError] = useState(false);
   const [status, setStatus] = useState('Saved');
@@ -179,7 +181,7 @@ export default function DrawingView({ path, root }: { path: string; root: string
           <Excalidraw
             initialData={{ ...loaded.scene, scrollToContent: true }}
             onChange={change}
-            theme={document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}
+            theme={theme}
             name={noteDisplayName(path)}
             validateEmbeddable={false}
             onLinkOpen={(_, event) => event.preventDefault()}

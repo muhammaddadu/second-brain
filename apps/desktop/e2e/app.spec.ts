@@ -308,15 +308,23 @@ test('settings page: switching theme applies live, sidebar intact', async () => 
   // The sidebar stays in place — it's a page, not a modal.
   await expect(window.getByRole('button', { name: 'Journal', exact: true })).toBeVisible();
 
-  await window.getByRole('button', { name: 'Dark' }).click();
-  await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark', { timeout: 5000 });
+  for (const theme of ['Dark', 'Light']) {
+    await window.getByRole('button', { name: theme }).click();
+    await expect(window.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
 
-  await window.getByRole('button', { name: 'Light' }).click();
-  await expect(window.locator('html')).toHaveAttribute('data-theme', 'light', { timeout: 5000 });
-
-  // Opening a note leaves settings (router navigation).
-  await openNote('Journal', '2026-07-07');
-  await expect(window.getByTestId('settings-page')).toHaveCount(0);
+    await openNote('Journal', '2026-07-07');
+    await expect(window.getByTestId('settings-page')).toHaveCount(0);
+    const editor = window.locator('.bn-editor').first();
+    await expect(editor).toBeVisible();
+    const surface = window.locator('.content-surface').first();
+    const paper = await surface.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(editor).toHaveCSS('background-color', paper);
+    await expect(window.locator('.bn-container').first()).toHaveAttribute(
+      'data-color-scheme',
+      theme.toLowerCase(),
+    );
+    if (theme === 'Dark') await window.getByRole('button', { name: 'Settings' }).click();
+  }
 });
 
 test('settings: enabling semantic search reveals the provider picker and config', async () => {

@@ -18,7 +18,8 @@ import type { NoteEnvelope } from '@brain/core';
 import { noteDisplayName, noteExtensionOf, noteFormatOf } from '@brain/core/paths';
 import type { NoteRef } from '@brain/core/wikilinks';
 import { AlertTriangle, Workflow } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { EditorTheme } from '../appearance';
 import { Backlinks } from './Backlinks';
 import { ConflictDiff } from './ConflictDiff';
 import { editorSchema } from './editorSchema';
@@ -29,10 +30,6 @@ import { WikilinkOverlay } from './WikilinkOverlay';
 const STARTER_DIAGRAM = 'graph TD\n  A[Start] --> B[End]';
 
 const AUTOSAVE_MS = 600;
-
-const prefersDark =
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-color-scheme: dark)').matches;
 
 interface NoteEditorProps {
   path: string;
@@ -53,6 +50,7 @@ export function NoteEditor({
   onReload,
   onRenamed,
 }: NoteEditorProps) {
+  const theme = useContext(EditorTheme);
   const initialContent =
     Array.isArray(note.blocks) && note.blocks.length > 0
       ? (note.blocks as PartialBlock[])
@@ -232,12 +230,7 @@ export function NoteEditor({
         </span>
       </div>
       <div className="mt-6">
-        <BlockNoteView
-          editor={editor}
-          theme={prefersDark ? 'dark' : 'light'}
-          onChange={scheduleSave}
-          slashMenu={false}
-        >
+        <BlockNoteView editor={editor} theme={theme} onChange={scheduleSave} slashMenu={false}>
           <SuggestionMenuController
             triggerCharacter="/"
             getItems={async (query) =>
