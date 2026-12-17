@@ -161,6 +161,8 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   /** Turn off window translucency (vibrancy/Mica) regardless of platform. */
   reduceTransparency: boolean;
+  /** Keep the last vault searchable with the downloaded model while plugged in. */
+  backgroundIndexing: boolean;
   /** Semantic-search embedding provider config (default off = keyword only, no network — ADR 0008). */
   embedding: EmbeddingSettings;
 }

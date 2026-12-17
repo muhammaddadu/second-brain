@@ -28,6 +28,7 @@ export interface Config {
 const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   reduceTransparency: false,
+  backgroundIndexing: false,
   embedding: DEFAULT_EMBEDDING_SETTINGS,
 };
 

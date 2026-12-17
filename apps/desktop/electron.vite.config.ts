@@ -30,6 +30,27 @@ export default defineConfig({
           } catch {
             return;
           }
+          // Build a power monitor for both Intel and Apple silicon, independent of Apple Intelligence.
+          const targets = ['arm64', 'x86_64'].map((arch) => {
+            const target = `out/native/power-${arch}`;
+            execFileSync('xcrun', [
+              'swiftc',
+              '-target',
+              `${arch}-apple-macos11.0`,
+              'native/Power.swift',
+              '-o',
+              target,
+            ]);
+            return target;
+          });
+          execFileSync('xcrun', [
+            'lipo',
+            '-create',
+            ...targets,
+            '-output',
+            'out/native/brain-power',
+          ]);
+          for (const target of targets) rmSync(target);
           if (Number.parseInt(sdk, 10) < 26) return;
           execFileSync(
             'xcrun',

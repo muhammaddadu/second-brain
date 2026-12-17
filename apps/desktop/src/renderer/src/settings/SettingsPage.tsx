@@ -95,6 +95,8 @@ export function SettingsPage({
       {settings && (
         <SemanticSearchSettings
           embedding={settings.embedding}
+          background={settings.backgroundIndexing}
+          onBackground={(backgroundIndexing) => void update({ backgroundIndexing })}
           onChange={(embedding: EmbeddingSettings) => void update({ embedding })}
         />
       )}

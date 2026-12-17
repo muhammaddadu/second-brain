@@ -44,9 +44,13 @@ const PROVIDERS: ProviderMeta[] = [
 
 export function SemanticSearchSettings({
   embedding,
+  background,
+  onBackground,
   onChange,
 }: {
   embedding: EmbeddingSettings;
+  background: boolean;
+  onBackground: (enabled: boolean) => void;
   onChange: (next: EmbeddingSettings) => void;
 }) {
   const apple = useAppleStatus();
@@ -302,6 +306,24 @@ export function SemanticSearchSettings({
                   </button>
                 )}
               </div>
+              <label className="border-edge flex items-center gap-4 border-t px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">
+                    Keep search up to date after quitting
+                  </span>
+                  <span className="text-ink/75 mt-1 block text-xs leading-relaxed">
+                    A helper checks changes in your last open vault while plugged in. It uses the
+                    downloaded model and stops when you reopen the app or sign out.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  data-testid="background-indexing"
+                  checked={background}
+                  onChange={(e) => onBackground(e.target.checked)}
+                  className="accent-accent h-4 w-4 shrink-0"
+                />
+              </label>
               {downloadError && (
                 <p role="alert" className="px-4 pb-3 text-sm">
                   The model could not load. Check your connection and free space. Keyword search is

@@ -78,6 +78,7 @@ import { APP_SCHEME } from '../shared/route';
 import { configureContext, connections } from './agent-context';
 import { agentSkillStatus, installAgentSkill, removeAgentSkill } from './agent-skill';
 import { appleStatus, summarise } from './apple-summary';
+import { startBackground, stopBackground } from './background';
 import { addCliToPath, cliStatus, installCli, removeCli } from './cli-install';
 import {
   readConfig,
@@ -105,6 +106,7 @@ const isWin = process.platform === 'win32';
 app.setName(APP_NAME);
 
 let currentVault: Vault | null = null;
+let indexingPaused = false;
 let watcher: VaultWatcher | null = null;
 let search: ReturnType<typeof startSearch> | null = null;
 
@@ -153,6 +155,7 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
   // vault's recorded default. It also gitignores .brain/ when the folder is a git repo.
   const marker = await initVault(vaultPath, format ? { defaultFormat: format } : {});
   const vault = openVault(vaultPath, { defaultFormat: marker.defaultNoteFormat });
+  if (currentVault?.root !== vault.root) indexingPaused = false;
   const previous = watcher;
   search?.close();
   currentVault = vault;
@@ -183,6 +186,7 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
   search = startSearch(infoOf(vault), watcher.ready, pushIndexStatus, () => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.indexUpdated);
   });
+  if (indexingPaused) void search.call('pauseIndexing', true).catch(console.error);
   rememberVault(vault.root);
   return infoOf(vault);
 }
@@ -208,6 +212,10 @@ function registerHandlers(): void {
     // Consume any launch-time deep link (e.g. --route=settings) as the initial route.
     const route = pendingRoute ?? undefined;
     pendingRoute = null;
+    if (currentVault && !search) {
+      if (await isVault(currentVault.root)) await activateVault(currentVault.root);
+      else currentVault = null;
+    }
     if (currentVault)
       return { mode: 'ready', info: infoOf(currentVault), ...(route ? { route } : {}) };
     const fromEnv = process.env.BRAIN_VAULT;
@@ -497,9 +505,10 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.rebuildIndex, () => requireSearch().call('rebuildIndex'));
   ipcMain.handle(IPC.clearSemanticIndex, () => requireSearch().call('clearSemanticIndex'));
   ipcMain.handle(IPC.indexStats, () => requireSearch().call('indexStats'));
-  ipcMain.handle(IPC.pauseIndexing, (_event, paused: boolean) =>
-    requireSearch().call('pauseIndexing', paused),
-  );
+  ipcMain.handle(IPC.pauseIndexing, (_event, paused: boolean) => {
+    indexingPaused = paused;
+    return requireSearch().call('pauseIndexing', paused);
+  });
   ipcMain.handle(IPC.builtinModelReady, () => requireSearch().call('builtinModelReady'));
   ipcMain.handle(IPC.downloadBuiltinModel, () => requireSearch().call('downloadBuiltinModel'));
 
@@ -668,6 +677,7 @@ function devIcon(): Electron.NativeImage | null {
 }
 
 function createWindow(): void {
+  stopBackground();
   const icon = devIcon();
   const window = new BrowserWindow({
     width: 1160,
@@ -716,12 +726,18 @@ app.whenReady().then(() => {
   });
 });
 
+// Closing the last window and quitting take different paths on macOS. Hand over only once.
+function leaveEditor() {
+  if (!search) return;
+  search.close();
+  search = null;
+  void watcher?.close();
+  watcher = null;
+  if (currentVault && !indexingPaused) startBackground(currentVault.root);
+}
+
 app.on('window-all-closed', () => {
+  leaveEditor();
   if (process.platform !== 'darwin') app.quit();
 });
-
-// Release the derived index (and its WAL) cleanly on shutdown.
-app.on('will-quit', () => {
-  search?.close();
-  void watcher?.close();
-});
+app.on('will-quit', leaveEditor);

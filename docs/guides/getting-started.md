@@ -43,6 +43,14 @@ If you already run Ollama or LM Studio, select it and use **Scan this machine**.
 
 On eligible Macs with [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels) ready, you can summarise up to three search excerpts on demand. The helper uses the on-device model without tools. Check its answer against the linked notes. No summary is saved. Search still works if the model is unavailable.
 
+## Keep search up to date after quitting
+
+In **Settings → Semantic search**, choose a built-in model, download it and turn on **Keep search up to date after quitting**. This is optional. Pausing indexing before closing skips this session. Reopen the app to stop the helper and turn the option off to prevent another session. There is no login item.
+
+After the last window closes, a separate watcher looks after the last open vault. It waits for external power and 15 seconds of quiet, then checks for changes missed during handover. Later batches check only changed notes. A burst of writes gets up to 90 seconds to settle. The model runs in a low-priority process that exits after each batch. The helper uses no cloud credentials and never downloads a model.
+
+On macOS, power notifications pause work on battery, in Low Power Mode or under serious thermal pressure. Windows and Linux check power before each batch, every 30 seconds during work and every ten minutes while waiting for power. When the queue is empty there is no power timer. A change of power source can interrupt a batch. The next pass reuses committed embeddings.
+
 ## Developing against a vault
 
 Core operates on any directory as a vault. Tests never touch a personal vault — they build a throwaway temp-dir vault with synthetic notes via the `createFixtureVault` helper in `packages/core/src/test-support/` (the desktop E2E seeds its own temp vault the same way). For manual runs, make an empty scratch folder and pass it via `BRAIN_VAULT`; **never point tests, fixtures, or `BRAIN_VAULT` at a real vault** ([AGENTS.md → Git Conventions](../../AGENTS.md#git-conventions)).
