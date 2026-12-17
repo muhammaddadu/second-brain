@@ -3,7 +3,7 @@
  * and auto-opens the last vault; this is how you change it: reopen a recent vault, open a folder,
  * or create a new one. Switching swaps the current vault in main and remounts the workspace.
  */
-import { Check, ChevronsUpDown, FolderOpen, FolderPlus, NotebookPen } from 'lucide-react';
+import { Check, ChevronsUpDown, FolderOpen, FolderPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RecentVault, VaultInfo } from '../../../shared/ipc';
 import { tildify } from '../lib/format';
@@ -48,7 +48,7 @@ export function VaultSwitcher({
         aria-expanded={open}
         className="hover:bg-edge/50 flex items-center gap-2 rounded-lg px-2 py-1 text-sm"
       >
-        <NotebookPen size={16} strokeWidth={1.75} className="text-accent" aria-hidden />
+        <span className="courier courier-small w-[18px]" aria-hidden />
         <span className="font-semibold" data-testid="vault-name">
           {current.name}
         </span>

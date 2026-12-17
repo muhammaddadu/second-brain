@@ -1,9 +1,3 @@
-/**
- * First-run welcome. Designed for a low-cognitive-load, great-feeling first minute: a small
- * animated concept diagram carries the idea (you + your AI agents share one vault) instead of a
- * wall of text, then one obvious action. Entrance animations stagger in and respect reduced-motion
- * (neutralized globally in styles.css). See ux/index.md § First run.
- */
 import type { NoteFormatId } from '@brain/core/paths';
 import { ChevronRight, FolderOpen, FolderPlus } from 'lucide-react';
 import { useState } from 'react';
@@ -23,68 +17,6 @@ const FORMAT_CHOICES: { id: NoteFormatId; label: string; blurb: string }[] = [
   },
   { id: 'markdown', label: 'Markdown', blurb: 'Plain .md files you can edit and diff anywhere.' },
 ];
-
-/** A warm, minimal illustration: a floating note card resting on a second one — paper, not a flowchart. */
-function WelcomeArt() {
-  return (
-    <svg viewBox="0 0 240 170" className="mx-auto h-40 w-auto" role="img" aria-label="A note card">
-      <title>Your notes, on paper you own</title>
-      <defs>
-        <filter id="cardShadow" x="-30%" y="-30%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="5" stdDeviation="7" floodColor="#2c2822" floodOpacity="0.14" />
-        </filter>
-      </defs>
-      {/* card behind, slightly rotated — hints at a stack */}
-      <rect
-        x="74"
-        y="30"
-        width="92"
-        height="108"
-        rx="13"
-        fill="var(--surface)"
-        stroke="var(--edge)"
-        transform="rotate(-7 120 84)"
-      />
-      {/* front card floats gently */}
-      <g className="animate-float">
-        <g transform="rotate(4 120 92)">
-          <rect
-            x="64"
-            y="40"
-            width="112"
-            height="112"
-            rx="15"
-            fill="var(--raised)"
-            stroke="var(--edge)"
-            filter="url(#cardShadow)"
-          />
-          {/* title accent + body lines + a little tag — reads as a note without any text */}
-          <rect x="82" y="62" width="46" height="8" rx="4" fill="var(--accent)" />
-          <rect x="82" y="82" width="78" height="6" rx="3" fill="var(--muted)" fillOpacity="0.32" />
-          <rect x="82" y="95" width="78" height="6" rx="3" fill="var(--muted)" fillOpacity="0.32" />
-          <rect
-            x="82"
-            y="108"
-            width="50"
-            height="6"
-            rx="3"
-            fill="var(--muted)"
-            fillOpacity="0.32"
-          />
-          <rect
-            x="82"
-            y="124"
-            width="34"
-            height="14"
-            rx="7"
-            fill="var(--surface)"
-            stroke="var(--edge)"
-          />
-        </g>
-      </g>
-    </svg>
-  );
-}
 
 export function Onboarding({
   recent,
@@ -119,7 +51,7 @@ export function Onboarding({
       <div className="app-drag fixed inset-x-0 top-0 h-11" />
       <div className="w-full max-w-md">
         <div className="animate-rise mb-7">
-          <WelcomeArt />
+          <span className="courier mx-auto w-24" aria-hidden />
         </div>
 
         <h1
@@ -132,7 +64,7 @@ export function Onboarding({
           className="text-muted animate-rise mt-1.5 text-center text-sm"
           style={{ animationDelay: '200ms' }}
         >
-          A local notes vault you and your AI agents share.
+          Keep your notes in a folder on this computer.
         </p>
 
         <div className="animate-rise mt-7 space-y-2.5" style={{ animationDelay: '280ms' }}>

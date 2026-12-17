@@ -121,7 +121,7 @@ The product website (`apps/web`) deploys to [https://muhammaddadu.github.io/seco
 
 ## Before first public release — checklist
 
-- [ ] Replace the placeholder `apps/desktop/build/icon.png` with a real 1024×1024 brand icon.
+- [x] Use the 1024×1024 [Courier icon](../../assets/brand/README.md) in `apps/desktop/build/icon.png`.
 - [x] `publish.owner`/`repo` set to `muhammaddadu/second-brain`; `homepage`/`author` filled in.
 - [x] GitHub-based auto-update wired (`electron-updater`) with a per-env channel.
 - [ ] Add macOS signing + notarization secrets so downloaded builds aren't blocked as "damaged" (see [Signing & notarization](#signing--notarization-macos)). Unsigned still installs, but only after an `xattr -dr com.apple.quarantine` workaround.

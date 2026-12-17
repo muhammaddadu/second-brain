@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../../../assets/brand/courier.css";
 
 /*
  * Warm / paper theme (ux/index.md § Visual design) with a native-feeling, adaptive shell.
@@ -159,20 +160,6 @@ kbd {
 .animate-rise {
   animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-/* Gentle float for the welcome illustration. */
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
-}
-.animate-float {
-  animation: float 5s ease-in-out infinite;
-}
-
 /* --- Subtle, performant motion (opacity/transform only; auto-off under reduced-motion) --- */
 
 /* Content fades in on mount so switching notes/pages doesn't snap. */

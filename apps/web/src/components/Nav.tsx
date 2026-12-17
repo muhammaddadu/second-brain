@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { asset } from '../lib/assets';
 import { GITHUB_URL } from '../lib/downloads';
 import { useTheme } from '../lib/theme';
 
 export function Brand() {
   return (
     <a className="brand" href="#top">
-      <img src={asset('icon.webp')} alt="" width={40} height={40} />
+      <span className="courier" aria-hidden />
       Second Brain
     </a>
   );

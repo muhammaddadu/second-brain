@@ -196,3 +196,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The note body showed a white rectangle on the paper background, even after switching to dark mode.
 **Why:** BlockNote 0.58 resolves new colour variables on its theme roots. Our previous overrides no longer applied, and the editor read the OS preference once at launch.
 **Fix / Correct approach:** Use the current theme variables and pass the app’s resolved theme to the editors. Compare the actual writing surface with its container in both themes in the Electron test.
+
+## Give standalone SVGs a title (2026-12-17)
+
+**What went wrong:** The first lint run flagged six new brand assets for missing accessible names.
+**Why:** Biome checks the SVG files themselves, even when a decorative CSS background sits next to a visible name.
+**Fix / Correct approach:** Include a title in each standalone SVG. Hide decorative instances from assistive technology when the adjacent text already names the product.

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<title>Second Brain swallow</title>
+<rect width="100" height="100" rx="22" fill="#27231d"/>
+<g transform="translate(11 10) scale(.78)">
+<path fill="#faf7ef" d="M0 27L14 26Q28 24 34 45Q46 36 66 35Q85 34 100 26L90 45C83 56 68 55 53 57L98 89L51 73L67 99Q19 71 12 43Q9 34 0 27Z"/>
+<path fill="#ff693c" d="M30 33C41 9 65 13 88 1L77 22C59 24 45 23 30 33Z"/>
+</g>
+</svg>

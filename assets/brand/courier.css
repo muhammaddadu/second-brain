@@ -1,0 +1,15 @@
+.courier {
+  display: block;
+  flex: none;
+  aspect-ratio: 1;
+  background: center / contain no-repeat url("./courier.svg");
+}
+.courier-small {
+  background-image: url("./courier-small.svg");
+}
+:root[data-theme="dark"] .courier {
+  background-image: url("./courier-dark.svg");
+}
+:root[data-theme="dark"] .courier-small {
+  background-image: url("./courier-small-dark.svg");
+}

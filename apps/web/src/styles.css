@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../assets/brand/courier.css";
 @import "@fontsource-variable/fraunces/full.css";
 @import "@fontsource-variable/fraunces/full-italic.css";
 @import "@fontsource-variable/instrument-sans";
@@ -120,6 +121,9 @@ footer {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
   position: relative;
+}
+.brand .courier {
+  width: 1.32em;
 }
 .brand {
   gap: 9px;
@@ -604,9 +608,6 @@ footer .brand {
   .brand {
     font-size: 1.38rem;
     gap: 5px;
-  }
-  .brand img {
-    width: 36px;
   }
   .wrap {
     width: 89%;

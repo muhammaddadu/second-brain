@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'apps/web/**'
+      - 'assets/brand/**'
       - '.github/workflows/pages.yml'
       - 'pnpm-lock.yaml'
       - 'package.json'
