@@ -54,6 +54,6 @@ VITE_BASE=/second-brain/ VITE_SITE_URL=https://muhammaddadu.github.io/second-bra
   pnpm --filter @brain/web build
 ```
 
-The download list resolves the latest GitHub Release via the public API and links directly to installer assets. Let visitors choose their processor. A browser’s platform string can hide an Intel Mac or report an iPad as a Mac. Never substitute a different architecture when a build is missing.
+The main download button links to the matching installer in the latest GitHub release. “Another device” opens the full list. Browser detection runs locally. When the browser hides the processor on macOS or Linux, let the visitor choose between builds. A Mac reporting `MacIntel` may have Apple silicon. Phones, tablets, unknown devices and missing builds get the full list. Never substitute another architecture.
 
 Use WebP for illustrations and lossless WebP for screenshots. Keep `icon.png` and the 1200 × 630 `og-card.png` for favicon and sharing compatibility.

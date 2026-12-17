@@ -223,14 +223,15 @@ footer a {
   width: 17px;
   height: 17px;
 }
-.intro p {
+.intro > p {
   max-width: 26em;
   font-size: clamp(1.1rem, 1.45vw, 1.28rem);
   line-height: 1.49;
   margin: 25px 6% 31px 0;
 }
 .actions {
-  gap: clamp(22px, 2.5vw, 42px);
+  flex-wrap: wrap;
+  gap: 6px clamp(22px, 2.5vw, 42px);
 }
 .button {
   gap: 11px;
@@ -242,6 +243,16 @@ footer a {
   min-height: 54px;
   padding: 12px 26px;
   border-radius: 10px;
+}
+.button span {
+  text-align: left;
+  line-height: 1.25;
+}
+.button small {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 450;
+  margin-top: 2px;
 }
 .text-link {
   width: fit-content;
@@ -329,6 +340,33 @@ dialog::backdrop {
 dialog form {
   display: flex;
   justify-content: end;
+}
+.picker {
+  width: min(92vw, 27rem);
+  padding: clamp(16px, 4vw, 30px);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: left;
+}
+.picker::backdrop {
+  background: #13110f99;
+}
+.picker form {
+  align-items: center;
+  justify-content: space-between;
+}
+.picker h2 {
+  font-size: 1.65rem;
+}
+.picker .icon {
+  flex-shrink: 0;
+  margin-right: -6px;
+  border-radius: 50%;
+  outline-offset: -3px;
+}
+.picker p {
+  margin-top: 16px;
 }
 .zoom {
   overflow: auto;
@@ -548,7 +586,7 @@ footer .brand {
   .wrap {
     width: 91%;
   }
-  .intro p {
+  .intro > p {
     font-size: 1.07rem;
   }
   .hero {
@@ -617,7 +655,7 @@ footer .brand {
     padding-block: 44px 32px;
     text-align: center;
   }
-  .intro p {
+  .intro > p {
     margin: 20px auto 24px;
     max-width: 27em;
     text-wrap: pretty;
@@ -697,7 +735,7 @@ footer .brand {
     gap: 7px;
   }
   .actions {
-    gap: 18px;
+    gap: 4px 18px;
   }
   .actions .text-link {
     font-size: 0.935rem;
@@ -743,7 +781,7 @@ footer .brand {
     padding-inline: 12px;
   }
   .actions {
-    gap: 10px;
+    gap: 4px 10px;
   }
   .sample {
     padding: 16px;

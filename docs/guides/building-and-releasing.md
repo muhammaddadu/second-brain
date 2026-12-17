@@ -117,7 +117,9 @@ Packaged builds check their GitHub release channel at launch and every six hours
 
 To check manually, choose **Second Brain → Check for Updates** on macOS or **Help → Check for Updates** on Windows and Linux. The command reports the result even if the last window is closed. If the check fails, the next scheduled check will try again.
 
-The release workflow runs `electron-builder --publish always` to upload the installers and the channel manifests for `electron-updater`. Keep both architecture ZIPs in the Mac release. Test an upgrade with a signed older build. Confirm the installed version after quitting and reopening. A downloaded ZIP alone does not prove that macOS applied it.
+The release workflow runs `electron-builder --publish always` to upload the installers and the channel manifests for `electron-updater`. Keep both architecture ZIPs in the Mac release.
+
+To test a Mac update, use a signed older build in a separate folder and a scratch vault. Launch it normally and wait for the update without using **Check for Updates**. Press **Restart to update** and verify that the app reopens on its own from the same path with the new version and a valid signature. For a full download test, use a clean updater cache. A cached ZIP can let a differential update finish with zero bytes transferred. Test installing on normal quit separately.
 
 ## Marketing site (GitHub Pages)
 

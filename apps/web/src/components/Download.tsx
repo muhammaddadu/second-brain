@@ -1,5 +1,7 @@
-import { RELEASES_URL, type ReleaseInfo } from '../lib/downloads';
+import { RELEASES_URL, type ReleaseInfo, type ResolvedDownload } from '../lib/downloads';
 import { Icon } from './Nav';
+
+export const MAC_HELP = 'On a Mac, choose Apple menu → About This Mac to check your chip.';
 
 export function Download({ release }: { release: ReleaseInfo | null }) {
   const url = release?.htmlUrl ?? RELEASES_URL;
@@ -21,13 +23,7 @@ export function Download({ release }: { release: ReleaseInfo | null }) {
       </div>
       <div className="installers">
         {release?.downloads.length ? (
-          release.downloads.map((item) => (
-            <a href={item.url} key={item.id}>
-              <strong>{item.label}</strong>
-              <span>{item.detail}</span>
-              <Icon name="download" />
-            </a>
-          ))
+          <InstallerLinks items={release.downloads} />
         ) : (
           <a href={url}>
             <strong>Get the installers on GitHub</strong>
@@ -35,10 +31,19 @@ export function Download({ release }: { release: ReleaseInfo | null }) {
           </a>
         )}
         <p>
-          On a Mac, choose Apple menu → About This Mac to check your chip.{' '}
-          <a href={url}>All builds and Debian packages</a>
+          {MAC_HELP} <a href={url}>All builds and Debian packages</a>
         </p>
       </div>
     </section>
   );
+}
+
+export function InstallerLinks({ items }: { items: ResolvedDownload[] }) {
+  return items.map((item) => (
+    <a href={item.url} key={item.id}>
+      <strong>{item.label}</strong>
+      <span>{item.detail}</span>
+      <Icon name="download" />
+    </a>
+  ));
 }
