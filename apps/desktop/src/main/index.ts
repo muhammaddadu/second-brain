@@ -95,7 +95,7 @@ import {
 import { useMarkdownWorker } from './markdown-conversion';
 import { startSearch } from './search-process';
 import { seedStarterVault } from './seed-notes';
-import { checkForUpdates, initAutoUpdate, installUpdate } from './updater';
+import { checkForUpdates, getUpdateStatus, initAutoUpdate, installUpdate } from './updater';
 
 // No spaces in the folder name (shell/path-friendly); the display name stays "Second Brain".
 const DEFAULT_VAULT_NAME = 'SecondBrain';
@@ -540,6 +540,7 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.agentSkillStatus, () => agentSkillStatus());
   ipcMain.handle(IPC.installAgentSkill, (_event, id: string) => installAgentSkill(id));
   ipcMain.handle(IPC.removeAgentSkill, (_event, id: string) => removeAgentSkill(id));
+  ipcMain.handle(IPC.getUpdateStatus, () => getUpdateStatus());
   ipcMain.handle(IPC.checkForUpdates, () => checkForUpdates());
   ipcMain.handle(IPC.installUpdate, () => installUpdate());
   ipcMain.handle(IPC.cliStatus, () => cliStatus());
@@ -625,6 +626,11 @@ function windowEffectOptions(): Electron.BrowserWindowConstructorOptions {
 // --- Application menu (fixes the "Electron" app-name label) -------------------
 
 function buildAppMenu(): void {
+  const updates = {
+    label: 'Check for Updates…',
+    enabled: app.isPackaged,
+    click: () => void checkForUpdates(),
+  };
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -632,10 +638,7 @@ function buildAppMenu(): void {
             label: app.name,
             submenu: [
               { role: 'about' as const },
-              {
-                label: 'Check for Updates…',
-                click: () => void checkForUpdates(),
-              },
+              updates,
               { type: 'separator' as const },
               { role: 'hide' as const },
               { role: 'hideOthers' as const },
@@ -650,6 +653,7 @@ function buildAppMenu(): void {
     { role: 'editMenu' },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
+    ...(!isMac ? [{ label: 'Help', submenu: [updates] }] : []),
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

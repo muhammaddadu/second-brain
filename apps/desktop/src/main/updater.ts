@@ -1,56 +1,107 @@
-/**
- * Auto-update (electron-updater). Packaged builds check their environment's channel (baked into
- * app-update.yml by electron-builder's per-env publish config — see build/environments.cjs) for a
- * newer release, download it in the background, and tell the renderer when it's ready so the owner
- * can restart on their own terms. No silent restarts. A no-op in dev (nothing to update) and until
- * a real `publish.owner` + published release exist. Thin: events in, status broadcast out.
- */
-import { app, BrowserWindow } from 'electron';
+/** One updater for the packaged app, independent of the window and the open vault. */
+import { app, BrowserWindow, dialog, autoUpdater as nativeUpdater } from 'electron';
 import electronUpdater from 'electron-updater';
 import { IPC, type UpdateStatus } from '../shared/ipc';
 
 const { autoUpdater } = electronUpdater;
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let status: UpdateStatus = { state: 'idle' };
+let checking: Promise<boolean> | undefined;
+let timer: NodeJS.Timeout | undefined;
 
-function broadcast(status: UpdateStatus): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.updateStatus, status);
+export function getUpdateStatus(): UpdateStatus {
+  return status;
 }
 
-let wired = false;
+function broadcast(next: UpdateStatus): void {
+  status = next;
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.updateStatus, next);
+}
 
-/** Wire electron-updater's events to a renderer-friendly status, and kick off a first check. */
-export function initAutoUpdate(): void {
-  if (!app.isPackaged || wired) return; // dev runs from source — there's nothing to update
-  wired = true;
+function failed(error: unknown): void {
+  console.error('Auto-update failed', error);
+  broadcast({ state: 'idle' });
+}
+
+async function check(): Promise<boolean> {
+  if (status.state !== 'idle') return true;
+  if (checking) return checking;
+  checking = (async () => {
+    const result = await autoUpdater.checkForUpdates();
+    // The download is a separate promise. A network failure can happen after the feed check.
+    void result?.downloadPromise?.catch(failed);
+    return result !== null;
+  })()
+    .catch((error) => {
+      failed(error);
+      return false;
+    })
+    .finally(() => {
+      checking = undefined;
+    });
+  return checking;
+}
+
+export function initAutoUpdate(platform = process.platform): void {
+  if (!app.isPackaged || timer) return;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true; // if they don't click Restart, it lands on next quit
-
+  autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-available', (info) =>
     broadcast({ state: 'available', version: info.version }),
   );
-  autoUpdater.on('update-downloaded', (info) =>
-    broadcast({ state: 'ready', version: info.version }),
-  );
-  autoUpdater.on('error', (err) => {
-    // Never surface an update failure as a crash; log and stay idle (offline, no release yet, etc.).
-    console.error('auto-update error', err);
-    broadcast({ state: 'idle' });
+  // MacUpdater emits update-downloaded when the ZIP is on disk, before Squirrel has
+  // verified it or received any macOS authorisation needed to stage the replacement.
+  autoUpdater.on('update-downloaded', ({ version }) => {
+    broadcast({ state: platform === 'darwin' ? 'preparing' : 'ready', version });
   });
+  if (platform === 'darwin') {
+    nativeUpdater.on('update-downloaded', () => {
+      if (status.state === 'preparing') broadcast({ state: 'ready', version: status.version });
+    });
+  }
+  autoUpdater.on('error', failed);
+  autoUpdater.on('update-cancelled', () => broadcast({ state: 'idle' }));
 
-  void checkForUpdates();
+  void check();
+  timer = setInterval(() => void check(), CHECK_INTERVAL_MS);
+  timer.unref();
+  app.once('will-quit', () => clearInterval(timer));
 }
 
-/** Check now (safe to call anytime; no-op in dev). Errors are swallowed to the error handler above. */
+/** Only a person choosing Check for Updates should get a dialogue. */
 export async function checkForUpdates(): Promise<void> {
   if (!app.isPackaged) return;
-  try {
-    await autoUpdater.checkForUpdates();
-  } catch (error) {
-    console.error('checkForUpdates failed', error);
+  if (!(await check())) {
+    await dialog.showMessageBox({
+      message: 'Couldn’t check for updates.',
+      detail: 'Check your connection and try again later.',
+    });
+    return;
   }
+  if (status.state === 'preparing') {
+    await dialog.showMessageBox({
+      message: `Preparing Second Brain ${status.version}…`,
+      detail: 'If macOS asks for approval, follow the prompt to finish preparing the update.',
+    });
+    return;
+  }
+  if (status.state === 'ready') {
+    const { response } = await dialog.showMessageBox({
+      message: `Second Brain ${status.version} is ready.`,
+      buttons: ['Restart to update', 'Later'],
+      cancelId: 1,
+    });
+    if (response === 0) installUpdate();
+    return;
+  }
+  await dialog.showMessageBox({
+    message:
+      status.state === 'available'
+        ? `Downloading Second Brain ${status.version}…`
+        : `Second Brain ${app.getVersion()} is up to date.`,
+  });
 }
 
-/** Quit and install a downloaded update (the renderer's "Restart" button). */
 export function installUpdate(): void {
-  if (!app.isPackaged) return;
-  autoUpdater.quitAndInstall();
+  if (app.isPackaged && status.state === 'ready') autoUpdater.quitAndInstall();
 }

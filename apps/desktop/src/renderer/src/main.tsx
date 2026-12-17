@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './shell/ErrorBoundary';
+import { UpdateBanner } from './shell/UpdateBanner';
 // Registers the mermaid diagram renderer into the registry before the editor mounts (E7).
 import './editor/diagrams/mermaid';
 import './styles.css';
@@ -13,6 +14,7 @@ createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
       <App />
+      <UpdateBanner />
     </ErrorBoundary>
   </StrictMode>,
 );

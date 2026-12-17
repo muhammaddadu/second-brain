@@ -19,6 +19,7 @@ import {
   type Page,
   test,
 } from '@playwright/test';
+import { IPC } from '../src/shared/ipc';
 
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
 
@@ -66,6 +67,23 @@ test.describe('an existing Markdown folder', () => {
     await window.getByRole('button', { name: 'Notes' }).click();
     await expect(window.getByRole('button', { name: 'Hand written' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'With header' })).toBeVisible();
+  });
+
+  test('the Markdown notice leaves the update button usable', async () => {
+    const notice = window.getByTestId('markdown-vault-notice');
+    await expect(notice).toBeVisible();
+    await app.evaluate(({ BrowserWindow }, channel) => {
+      BrowserWindow.getAllWindows()[0].webContents.send(channel, {
+        state: 'ready',
+        version: '1.2.3',
+      });
+    }, IPC.updateStatus);
+    const banner = window.getByTestId('update-banner');
+    await expect(banner).toContainText('1.2.3');
+    await banner.getByRole('button', { name: 'Restart to update' }).click({ trial: true });
+    await banner.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(notice).toBeVisible();
   });
 
   test('shows the Markdown notice once, then not again after dismissal', async () => {

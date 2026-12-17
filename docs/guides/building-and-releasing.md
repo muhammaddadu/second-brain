@@ -113,7 +113,11 @@ A `prepare` job creates the draft **once** before the three OS builds fan out; e
 
 ## Auto-update
 
-Packaged builds check GitHub Releases for their environment's channel (`latest`/`beta`/`dev`) via `electron-updater`, download a newer version in the background, and show a "Restart to update" toast — no surprise relaunch (it otherwise installs on next quit). Publishing happens in CI: the release workflow runs `electron-builder --publish always`, which uploads the installers **and** the channel manifest (`latest-mac.yml`, etc.) that the updater reads. Manual "Check for Updates…" lives in the app menu.
+Packaged builds check their GitHub release channel at launch and every six hours while running. They download updates in the background. On macOS, approve the system prompt if one appears. **Restart to update** appears once the system has prepared the update. You can keep working and quit normally to install it later.
+
+To check manually, choose **Second Brain → Check for Updates** on macOS or **Help → Check for Updates** on Windows and Linux. The command reports the result even if the last window is closed. If the check fails, the next scheduled check will try again.
+
+The release workflow runs `electron-builder --publish always` to upload the installers and the channel manifests for `electron-updater`. Keep both architecture ZIPs in the Mac release. Test an upgrade with a signed older build. Confirm the installed version after quitting and reopening. A downloaded ZIP alone does not prove that macOS applied it.
 
 ## Marketing site (GitHub Pages)
 

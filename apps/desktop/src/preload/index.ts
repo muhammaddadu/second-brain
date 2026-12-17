@@ -105,9 +105,23 @@ const vault: VaultApi = {
     return () => ipcRenderer.removeListener(IPC.indexStatus, handler);
   },
   onUpdateStatus: (listener) => {
-    const handler = (_event: unknown, status: UpdateStatus) => listener(status);
+    // A check can finish before React mounts or while the last macOS window is closed.
+    let pending = true;
+    const handler = (_event: unknown, status: UpdateStatus) => {
+      pending = false;
+      listener(status);
+    };
     ipcRenderer.on(IPC.updateStatus, handler);
-    return () => ipcRenderer.removeListener(IPC.updateStatus, handler);
+    ipcRenderer
+      .invoke(IPC.getUpdateStatus)
+      .then((status: UpdateStatus) => {
+        if (pending) listener(status);
+      })
+      .catch(console.error);
+    return () => {
+      pending = false;
+      ipcRenderer.removeListener(IPC.updateStatus, handler);
+    };
   },
   checkForUpdates: () => ipcRenderer.invoke(IPC.checkForUpdates),
   installUpdate: () => ipcRenderer.invoke(IPC.installUpdate),

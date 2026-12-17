@@ -202,3 +202,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The first lint run flagged six new brand assets for missing accessible names.
 **Why:** Biome checks the SVG files themselves, even when a decorative CSS background sits next to a visible name.
 **Fix / Correct approach:** Include a title in each standalone SVG. Hide decorative instances from assistive technology when the adjacent text already names the product.
+
+## Check native update readiness on macOS (2026-12-17)
+
+**What went wrong:** The installed app offered a restart before macOS finished staging the update. A first-run Markdown notice also covered the restart button.
+**Why:** The downloader announces the ZIP before the native updater has finished its authorisation step. Both notices occupied the bottom right corner.
+**Fix / Correct approach:** Wait for Electron’s native update-downloaded event on macOS. Keep the restart action clear of other notices and check its click target in Electron. Verify the version in Applications after an upgrade.

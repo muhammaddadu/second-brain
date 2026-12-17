@@ -36,7 +36,6 @@ import {
 import { ImportProgress } from './shell/ImportProgress';
 import { MarkdownVaultNotice } from './shell/MarkdownVaultNotice';
 import { Onboarding } from './shell/Onboarding';
-import { UpdateBanner } from './shell/UpdateBanner';
 import { useUndo } from './shell/useUndo';
 import { VaultSwitcher } from './shell/VaultSwitcher';
 import { FolderTree } from './sidebar/FolderTree';
@@ -326,7 +325,6 @@ function Workspace({
           )}
         </main>
       </div>
-      <UpdateBanner />
       {route.name === 'note' && <MarkdownVaultNotice info={info} />}
       <ImportProgress />
       {undoMgr.toast && (

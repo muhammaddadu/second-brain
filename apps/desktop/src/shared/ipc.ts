@@ -110,6 +110,7 @@ export const IPC = {
   indexStatus: 'vault:index-status',
   /** Main → renderer push: auto-update status (available / downloaded-ready). */
   updateStatus: 'app:update-status',
+  getUpdateStatus: 'app:get-update-status',
   checkForUpdates: 'app:check-updates',
   installUpdate: 'app:install-update',
 } as const;
@@ -187,10 +188,8 @@ export interface IndexStatus {
 }
 
 /** Auto-update status pushed to the renderer. `ready` means a version is downloaded and a restart applies it. */
-export interface UpdateStatus {
-  state: 'idle' | 'available' | 'ready';
-  version?: string;
-}
+export type UpdateStatus =
+  { state: 'idle' } | { state: 'available' | 'preparing' | 'ready'; version: string };
 
 /** How a dropped file could be imported — drives the Database-vs-Note choice for spreadsheets. */
 export interface FileImportPlan {
