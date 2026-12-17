@@ -48,6 +48,7 @@ export {
   validateValue,
   writeDatabase,
 } from './database.js';
+export { createDrawing, readDrawing, saveDrawing } from './drawing.js';
 export {
   BUILTIN_EMBEDDING_MODEL,
   cosineSimilarity,
@@ -144,6 +145,7 @@ export {
   GIT_DIR,
   IGNORED_DIRNAMES,
   INDEX_DB,
+  isDrawing,
   isIgnoredDirName,
   isIgnoredPath,
   isNoteFile,
@@ -258,6 +260,8 @@ export {
   setDefaultNoteFormat,
   type VaultMarker,
 } from './vault-init.js';
+
+export { searchProvider, searchVault } from './vault-search.js';
 export {
   type VaultChange,
   type VaultEventType,

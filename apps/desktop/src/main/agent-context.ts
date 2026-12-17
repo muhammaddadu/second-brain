@@ -16,7 +16,7 @@ import { app } from 'electron';
 
 function runner() {
   const entry = createRequire(import.meta.url).resolve('@brain/cli');
-  return `env ELECTRON_RUN_AS_NODE=1 ${quoteArgument(process.execPath)} ${quoteArgument(join(dirname(entry), 'hook.js'))}`;
+  return `env ELECTRON_RUN_AS_NODE=1 BRAIN_DESKTOP_PROFILE=${quoteArgument(app.getPath('userData'))} ${quoteArgument(process.execPath)} ${quoteArgument(join(dirname(entry), 'hook.js'))}`;
 }
 
 async function connection(

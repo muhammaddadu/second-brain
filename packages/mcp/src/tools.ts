@@ -8,12 +8,11 @@
 import {
   createNote,
   defaultNoteExtension,
-  embeddingAdapterFromEnv,
   exportNoteToMarkdown,
   getTags,
-  hybridSearch,
   importMarkdownAsNote,
   indexPath,
+  isDrawing,
   listTree,
   markdownToBlocks,
   moveNote,
@@ -22,10 +21,11 @@ import {
   openSearchIndex,
   parseEdgeKinds,
   readNote,
+  readNoteText,
   readRules,
   recallRelated,
-  SNIPPET_CLOSE,
-  SNIPPET_OPEN,
+  searchProvider,
+  searchVault,
   setNoteTitle,
   syncIndex,
   trashNote,
@@ -61,11 +61,6 @@ function notePathIn(vault: Vault, raw: unknown): string {
   return noteExtensionOf(given) ? given : `${given}${defaultNoteExtension(vault)}`;
 }
 
-/** Strip the FTS highlight markers — MCP clients want clean text. */
-function cleanSnippet(s: string): string {
-  return s.replaceAll(SNIPPET_OPEN, '').replaceAll(SNIPPET_CLOSE, '');
-}
-
 const WRITE_REMINDER =
   'Read the vault rules first (get_rules) and follow them for placement, naming, and formatting.';
 
@@ -86,30 +81,19 @@ export const VAULT_TOOLS: VaultTool[] = [
   {
     name: 'search',
     description:
-      'Search the vault (keyword full-text; also semantic when the server is configured with an embedding provider). Returns ranked notes with snippets as JSON. Call this whenever the owner refers to a person, project, decision, or preference that the vault may already hold — before asking them to repeat themselves, and before creating a note that may duplicate an existing one.',
+      'Search the vault (keyword full-text; also semantic with a downloaded desktop model or configured provider). Returns ranked notes with snippets as JSON. Call this whenever the owner refers to a person, project, decision, or preference that the vault may already hold — before asking them to repeat themselves, and before creating a note that may duplicate an existing one.',
     schema: {
       query: z.string().describe('What to search for'),
       limit: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
     },
     handler: async (vault, args) => {
-      const index = openSearchIndex(indexPath(vault));
-      try {
-        await syncIndex(vault, index);
-        const provider = await embeddingAdapterFromEnv(process.env);
-        const hits = await hybridSearch(
-          index,
-          String(args.query),
-          provider,
-          typeof args.limit === 'number' ? args.limit : 20,
-        );
-        return JSON.stringify(
-          hits.map((h) => ({ ...h, snippet: cleanSnippet(h.snippet) })),
-          null,
-          2,
-        );
-      } finally {
-        index.close();
-      }
+      const hits = await searchVault(
+        vault,
+        String(args.query),
+        process.env,
+        typeof args.limit === 'number' ? args.limit : undefined,
+      );
+      return JSON.stringify(hits, null, 2);
     },
   },
   {
@@ -135,7 +119,7 @@ export const VAULT_TOOLS: VaultTool[] = [
       const index = openSearchIndex(indexPath(vault));
       try {
         await syncIndex(vault, index);
-        const provider = await embeddingAdapterFromEnv(process.env);
+        const provider = await searchProvider(vault, process.env);
         const kinds =
           typeof args.kinds === 'string' && args.kinds.trim()
             ? parseEdgeKinds(args.kinds)
@@ -155,10 +139,11 @@ export const VAULT_TOOLS: VaultTool[] = [
   {
     name: 'read_note',
     description:
-      'Read a note: its title, tags, and content as plain text. Read the note before updating it, so an update adds to what is there instead of replacing it.',
+      'Read a note or the visible labels in an Excalidraw drawing. Read the note before updating it, so an update adds to what is there instead of replacing it.',
     schema: { path },
     handler: async (vault, args) => {
       const relPath = String(args.path);
+      if (isDrawing(relPath)) return (await readNoteText(vault, relPath)).text;
       const note = await readNote(vault, relPath);
       const markdown = await exportNoteToMarkdown(vault, relPath);
       const tags = getTags(note);

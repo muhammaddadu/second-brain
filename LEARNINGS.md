@@ -178,3 +178,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** An unsigned Mac build stalled on quit after opening Settings, even without a debugger.
 **Why:** Mounting the provider panel requested keychain availability before anyone needed a stored credential.
 **Fix / Correct approach:** Only access the keychain for a stored secret or an explicit save. Start keyword search independently. Check both ordinary quit and automated shutdown on a packaged build.
+
+## Check offline fonts in the built drawing editor (2026-12-17)
+
+**What went wrong:** The canvas rendered correctly, but Chromium reported hundreds of blocked CDN font requests.
+**Why:** Excalidraw 0.18 appended a remote fallback even with the local asset path configured.
+**Fix / Correct approach:** Bundle the font files, remove the SDK’s fallback when bundling and test the built editor for blocked font loads. Keep the local content security policy in place.

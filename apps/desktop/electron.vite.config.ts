@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
@@ -79,6 +79,38 @@ export default defineConfig({
   preload: { define },
   renderer: {
     define,
-    plugins: [react(), tailwindcss()],
+    optimizeDeps: { exclude: ['@excalidraw/excalidraw'] },
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'local-drawing-fonts',
+        // SDK 0.18 appends the CDN even with EXCALIDRAW_ASSET_PATH configured.
+        transform(code, id) {
+          if (!id.includes('@excalidraw/excalidraw/') || !code.includes('.ASSETS_FALLBACK_URL'))
+            return;
+          return code.replace(
+            /(\w+)\.push\(new URL\(\w+,\s*\w+\.ASSETS_FALLBACK_URL\)\)/g,
+            '$1.length',
+          );
+        },
+        writeBundle() {
+          cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts', 'out/renderer/fonts', {
+            recursive: true,
+          });
+        },
+        configureServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            if (req.url?.startsWith('/fonts/'))
+              req.url =
+                '/@fs/' +
+                process.cwd() +
+                '/node_modules/@excalidraw/excalidraw/dist/prod' +
+                req.url;
+            next();
+          });
+        },
+      },
+    ],
   },
 });

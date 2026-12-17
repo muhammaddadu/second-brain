@@ -27,6 +27,12 @@ All four must pass before any change is done ([AGENTS.md → Commands](../../AGE
 - `pnpm test:e2e` — builds the app and drives real Electron with Playwright (needs a display).
 - `pnpm format` — apply Biome formatting fixes.
 
+## Draw with Excalidraw
+
+Select **New drawing** in the sidebar or right-click a folder to create one there. Type a name and press Enter. To edit an existing scene, put the `.excalidraw` file anywhere in your vault and select it in the sidebar. Changes save automatically. If someone edits the same file elsewhere, choose **Reload** to open their version. If you keep editing, Second Brain puts your changes in **Recovered drawing** at the vault root.
+
+Search by filename or text on the canvas. The editor and fonts load locally when you open a drawing. Keep the original files when exporting notes to Markdown, as drawings are separate files.
+
 ## Choose a search model
 
 Keyword search works immediately, including titles and filenames. To search by meaning, open **Settings → Semantic search**, choose **Built-in**, select a model and download it once. Only the active vault is watched. The app checks for changes made while it was closed the next time you open it.

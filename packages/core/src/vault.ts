@@ -14,6 +14,8 @@ import { type NoteFormat, type NoteText, noteFormatForPath } from './note-format
 import {
   BRAIN_DIR,
   DEFAULT_NOTE_FORMAT,
+  DRAWING_EXTENSION,
+  isDrawing,
   isIgnoredPath,
   isReservedRootFile,
   NOTE_FORMAT_EXTENSIONS,
@@ -79,7 +81,7 @@ export function defaultNoteExtension(vault: Vault): string {
  * root or reaches into a directory the vault never touches ({@link isIgnoredPath} — `.git`,
  * {@link BRAIN_DIR}, `node_modules`, …). The trust boundary for caller paths.
  */
-function resolveInVault(vault: Vault, relPath: string): string {
+export function resolveInVault(vault: Vault, relPath: string): string {
   const abs = resolve(vault.root, relPath);
   const rel = relative(vault.root, abs);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
@@ -111,7 +113,7 @@ function resolveNote(vault: Vault, relPath: string): { abs: string; format: Note
 
 /** Just the absolute path of a note, for operations that move bytes without parsing them. */
 export function resolveNotePath(vault: Vault, relPath: string): string {
-  return resolveNote(vault, relPath).abs;
+  return isDrawing(relPath) ? resolveInVault(vault, relPath) : resolveNote(vault, relPath).abs;
 }
 
 /** Whether a filesystem path exists. Shared with vault-init (one implementation). */
@@ -136,6 +138,10 @@ export async function readNote(vault: Vault, relPath: string): Promise<NoteEnvel
  * document itself (the editor, export, conversion).
  */
 export async function readNoteText(vault: Vault, relPath: string): Promise<NoteText> {
+  if (isDrawing(relPath)) {
+    const { drawingText } = await import('./drawing.js');
+    return drawingText(await readFile(resolveNotePath(vault, relPath), 'utf8'));
+  }
   const { abs, format } = resolveNote(vault, relPath);
   return format.readText(await readFile(abs, 'utf8'));
 }
@@ -297,6 +303,8 @@ export async function setFolderOrder(
 
 /** Move a note to a new vault-relative path (across folders). Refuses to overwrite a target. */
 export async function moveNote(vault: Vault, fromRel: string, toRel: string): Promise<void> {
+  if (isDrawing(fromRel) !== isDrawing(toRel))
+    throw new InvalidPathError('Keep the drawing extension.');
   const fromAbs = resolveNotePath(vault, fromRel);
   const toAbs = resolveNotePath(vault, toRel);
   if (await pathExists(toAbs)) {
@@ -311,8 +319,9 @@ export async function moveNote(vault: Vault, fromRel: string, toRel: string): Pr
  * leave the file's bytes in the wrong format) — `convertNote` does that.
  */
 export async function renameNote(vault: Vault, relPath: string, newName: string): Promise<string> {
-  const currentExt = noteExtensionOf(relPath);
-  if (!currentExt || noteExtensionOf(newName) !== currentExt) {
+  const extension = (path: string) => (isDrawing(path) ? DRAWING_EXTENSION : noteExtensionOf(path));
+  const currentExt = extension(relPath);
+  if (!currentExt || extension(newName) !== currentExt) {
     throw new InvalidPathError(
       `new name must keep the note's ${currentExt ?? 'note'} extension: ${newName}`,
     );

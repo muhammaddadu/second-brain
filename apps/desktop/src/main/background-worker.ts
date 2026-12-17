@@ -6,6 +6,7 @@ import {
   createEmbeddingAdapter,
   embedPending,
   indexPath,
+  isDrawing,
   isNoteFile,
   isVault,
   loadVault,
@@ -84,7 +85,7 @@ if (process.send) {
   if (!current()) stop();
   process.once('SIGTERM', stop);
   const watcher = watchVault(vault, ({ path }) => {
-    if (isNoteFile(path)) queue.changed(path);
+    if (isNoteFile(path) || isDrawing(path)) queue.changed(path);
   });
   await watcher.ready;
   queue.ready();

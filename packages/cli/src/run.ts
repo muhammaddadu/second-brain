@@ -10,12 +10,11 @@ import {
   convertVault,
   createNote,
   defaultNoteExtension,
-  embeddingAdapterFromEnv,
   getTags,
-  hybridSearch,
   importMarkdownAsNote,
   indexPath,
   initVault,
+  isDrawing,
   isVault,
   listTree,
   loadVault,
@@ -27,13 +26,14 @@ import {
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
+  readDrawing,
   readNote,
+  readNoteText,
   readRules,
   rebuildIndex,
   recallRelated,
-  type SearchHit,
-  SNIPPET_CLOSE,
-  SNIPPET_OPEN,
+  searchProvider,
+  searchVault,
   setNoteTitle,
   syncIndex,
   type TreeNode,
@@ -59,7 +59,7 @@ Commands:
                               Create/mark a vault (format = what new notes are; default: detected)
   tree | list                 Print the folder/note tree
   read <path>                 Show a note (title + text)
-  search <query> [--limit N]  Search (semantic when BRAIN_EMBED is set, else keyword)
+  search <query> [--limit N]  Search with the desktop model or BRAIN_EMBED
   recall <path> [--hops N] [--kinds link,tag,semantic,both] [--limit N]
                               Related notes via the knowledge graph (multi-hop)
   create <path> [--title T] [--tags a,b] [--content "markdown"]
@@ -74,11 +74,6 @@ Commands:
   index rebuild               Rebuild the derived search index
 
 Add --json to read/search/tree/tag/rules/recall for machine-readable output.`;
-
-/** FTS snippet markers → stripped for clean terminal/JSON output. */
-function cleanSnippet(s: string): string {
-  return s.replaceAll(SNIPPET_OPEN, '').replaceAll(SNIPPET_CLOSE, '');
-}
 
 function printTree(nodes: TreeNode[], io: Io, depth = 0): void {
   for (const node of nodes) {
@@ -97,6 +92,14 @@ async function cmdTree(vault: Vault, args: ParsedArgs, io: Io): Promise<number> 
 async function cmdRead(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
   const path = args.positionals[1];
   if (!path) return fail(io, 'read: a note path is required');
+  if (isDrawing(path)) {
+    io.out(
+      boolFlag(args, 'json')
+        ? (await readDrawing(vault, path)).raw
+        : (await readNoteText(vault, path)).text,
+    );
+    return 0;
+  }
   const note = await readNote(vault, path);
   if (boolFlag(args, 'json')) {
     io.out(JSON.stringify(note, null, 2));
@@ -109,29 +112,14 @@ async function cmdRead(vault: Vault, args: ParsedArgs, io: Io): Promise<number> 
 async function cmdSearch(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
   const query = args.positionals.slice(1).join(' ');
   if (!query) return fail(io, 'search: a query is required');
-  const limit = Number(stringFlag(args, 'limit')) || 20;
-  const index = openSearchIndex(indexPath(vault));
-  try {
-    await syncIndex(vault, index); // stand-alone: keep the index current before querying
-    const provider = await embeddingAdapterFromEnv(io.env);
-    const hits: SearchHit[] = await hybridSearch(index, query, provider, limit);
-    if (boolFlag(args, 'json')) {
-      io.out(
-        JSON.stringify(
-          hits.map((h) => ({ ...h, snippet: cleanSnippet(h.snippet) })),
-          null,
-          2,
-        ),
-      );
-    } else if (hits.length === 0) {
-      io.out('No matches.');
-    } else {
-      for (const h of hits) io.out(`${h.title}  (${h.path})\n  ${cleanSnippet(h.snippet)}`);
-    }
-    return 0;
-  } finally {
-    index.close();
-  }
+  const limit = Number(stringFlag(args, 'limit') ?? 20);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    return fail(io, 'Choose a limit between 1 and 100.');
+  const hits = await searchVault(vault, query, io.env, limit);
+  if (boolFlag(args, 'json')) io.out(JSON.stringify(hits, null, 2));
+  else if (!hits.length) io.out('No matches.');
+  else for (const h of hits) io.out(`${h.title}  (${h.path})\n  ${h.snippet}`);
+  return 0;
 }
 
 async function cmdRecall(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
@@ -153,7 +141,7 @@ async function cmdRecall(vault: Vault, args: ParsedArgs, io: Io): Promise<number
   const index = openSearchIndex(indexPath(vault));
   try {
     await syncIndex(vault, index);
-    const provider = await embeddingAdapterFromEnv(io.env);
+    const provider = await searchProvider(vault, io.env);
     const result = await recallRelated(vault, index, path, {
       ...(hops !== undefined ? { hops } : {}),
       ...(kinds !== undefined ? { kinds } : {}),

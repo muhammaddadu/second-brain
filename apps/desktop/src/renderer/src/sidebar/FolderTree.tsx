@@ -6,8 +6,8 @@
  * the tree immediately; the watcher keeps it live for external changes.
  */
 import type { TreeNode } from '@brain/core';
-import { NOTE_FORMAT_EXTENSIONS, noteExtensionOf } from '@brain/core/paths';
-import { ChevronDown, ChevronRight, Database, FileText, FolderPlus } from 'lucide-react';
+import { DRAWING_EXTENSION, NOTE_FORMAT_EXTENSIONS, noteExtensionOf } from '@brain/core/paths';
+import { ChevronDown, ChevronRight, Database, FilePlus2, FileText, PenTool } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FileImportPlan } from '../../../shared/ipc';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
@@ -111,6 +111,15 @@ export function FolderTree({
       onSelect(path); // open it for editing (title-driven naming comes later)
     });
   }
+  function newDrawing(folder: string) {
+    return guard(async () => {
+      const path = await window.vault.newDrawing(folder);
+      if (folder) setExpandedFor(folder, true);
+      await onRefresh();
+      onSelect(path);
+      setRenamingPath(path);
+    });
+  }
   function newFolder(parent: string) {
     return guard(async () => {
       const path = await window.vault.newFolder(parent);
@@ -156,7 +165,10 @@ export function FolderTree({
     if (trimmed.includes('/') || trimmed.includes('\\')) return;
     const isFolder = node.type === 'folder';
     // A rename keeps the note's own format, so it keeps its own extension (ADR 0013).
-    const extension = noteExtensionOf(node.path) ?? NOTE_FORMAT_EXTENSIONS[node.format ?? 'json'];
+    const extension =
+      node.type === 'drawing'
+        ? DRAWING_EXTENSION
+        : (noteExtensionOf(node.path) ?? NOTE_FORMAT_EXTENSIONS[node.format ?? 'json']);
     const renameTo = (nodePath: string, base: string) =>
       isFolder
         ? window.vault.renameFolder(nodePath, base)
@@ -324,7 +336,7 @@ export function FolderTree({
       case 'Enter':
         if (!focusNode) break;
         e.preventDefault();
-        if (focusNode.type === 'note') onSelect(focusNode.path);
+        if (focusNode.type !== 'folder') onSelect(focusNode.path);
         else if (databases.has(focusNode.path)) {
           onOpenDatabase(focusNode.path);
           setExpandedFor(focusNode.path, true);
@@ -346,6 +358,7 @@ export function FolderTree({
     if (node === null) {
       return [
         { label: 'New note', onClick: () => void newNote('') },
+        { label: 'New drawing', onClick: () => void newDrawing('') },
         { label: 'New folder', onClick: () => void newFolder('') },
         { label: 'New database', onClick: () => void newDatabase('') },
       ];
@@ -353,6 +366,7 @@ export function FolderTree({
     if (node.type === 'folder') {
       return [
         { label: 'New note', onClick: () => void newNote(node.path) },
+        { label: 'New drawing', onClick: () => void newDrawing(node.path) },
         { label: 'New folder', onClick: () => void newFolder(node.path) },
         { label: 'New database', onClick: () => void newDatabase(node.path) },
         ...(databases.has(node.path)
@@ -366,7 +380,7 @@ export function FolderTree({
     return [
       { label: 'Rename', onClick: () => setRenamingPath(node.path) },
       { label: 'Move to…', onClick: () => setMoving(node) },
-      { label: 'Edit tags', onClick: () => onSelect(node.path) },
+      ...(node.type === 'note' ? [{ label: 'Edit tags', onClick: () => onSelect(node.path) }] : []),
       { label: 'Delete', danger: true, onClick: () => setConfirmTrash(node) },
     ];
   }
@@ -399,18 +413,27 @@ export function FolderTree({
         dropOnRoot();
       }}
     >
+      <div className="border-edge text-muted mx-2 mb-2 flex items-center gap-1 border-b pb-2 text-xs">
+        <button
+          type="button"
+          onClick={() => void newNote('')}
+          className="hover:text-ink hover:bg-edge/50 flex flex-1 items-center justify-center gap-1.5 rounded-md px-1 py-1.5"
+        >
+          <FilePlus2 size={14} aria-hidden />
+          New note
+        </button>
+        <button
+          type="button"
+          data-testid="new-drawing"
+          onClick={() => void newDrawing('')}
+          className="hover:text-ink hover:bg-edge/50 flex flex-1 items-center justify-center gap-1.5 rounded-md px-1 py-1.5"
+        >
+          <PenTool size={14} aria-hidden />
+          New drawing
+        </button>
+      </div>
       {nodes.length === 0 ? (
-        <div className="text-muted flex flex-col items-start gap-3 px-3 py-6">
-          <p className="text-xs leading-relaxed">Your vault is empty.</p>
-          <button
-            type="button"
-            onClick={() => void newNote('')}
-            className="border-edge hover:border-accent/50 hover:text-ink flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
-          >
-            <FolderPlus size={14} strokeWidth={1.75} />
-            New note
-          </button>
-        </div>
+        <p className="text-muted px-4 py-3 text-xs">Your vault is empty.</p>
       ) : (
         <ul className="flex flex-col px-1">
           {nodes.map((node) => (
@@ -481,7 +504,13 @@ export function FolderTree({
       )}
       {confirmTrash && (
         <ConfirmDialog
-          title={confirmTrash.type === 'folder' ? 'Delete folder?' : 'Delete note?'}
+          title={
+            confirmTrash.type === 'folder'
+              ? 'Delete folder?'
+              : confirmTrash.type === 'drawing'
+                ? 'Delete drawing?'
+                : 'Delete note?'
+          }
           body={`"${confirmTrash.name}" ${confirmTrash.type === 'folder' ? 'and everything inside it ' : ''}will move to the vault trash. You can restore it from .brain/trash.`}
           confirmLabel="Move to trash"
           onConfirm={() => {
@@ -647,6 +676,7 @@ function TreeItem(props: TreeItemProps) {
     );
   }
 
+  const Icon = node.type === 'drawing' ? PenTool : FileText;
   const selected = node.path === selectedPath;
   return (
     <li className="relative">
@@ -665,7 +695,7 @@ function TreeItem(props: TreeItemProps) {
           selected ? 'bg-accent/15 text-accent' : 'text-ink hover:bg-edge/50'
         }`}
       >
-        <FileText
+        <Icon
           size={14}
           strokeWidth={1.75}
           className={`ml-0.5 shrink-0 ${selected ? 'text-accent' : 'text-faint'}`}

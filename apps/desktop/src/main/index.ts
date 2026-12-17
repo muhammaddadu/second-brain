@@ -11,6 +11,7 @@ import {
   analyzeSpreadsheet,
   convertVault,
   createDatabase,
+  createDrawing,
   createFolderWithUniqueName,
   createNote,
   createNoteWithUniqueName,
@@ -20,6 +21,7 @@ import {
   importFileAsNote,
   importSpreadsheetAsDatabase,
   initVault,
+  isDrawing,
   isNoteFile,
   isSpreadsheet,
   isVault,
@@ -37,11 +39,13 @@ import {
   type ProviderKind,
   type RecallRelatedOptions,
   readDatabase,
+  readDrawing,
   readNote,
   readRules,
   renameFolder,
   renameNote,
   restoreFromTrash,
+  saveDrawing,
   scanLocalProviders,
   setDefaultNoteFormat,
   setFolderOrder,
@@ -165,7 +169,7 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
   watcher = watchVault(vault, async (change) => {
     if (currentVault !== vault) return;
     let hash: string | undefined;
-    if (isNoteFile(change.path)) {
+    if (isNoteFile(change.path) || isDrawing(change.path)) {
       search?.changed(change.path);
       if (change.type !== 'unlink')
         hash = await hashNote(vault, change.path).catch(() => undefined);
@@ -331,6 +335,22 @@ function registerHandlers(): void {
     IPC.setTitle,
     (_event, path: string, title: string): Promise<SetTitleResult> =>
       setNoteTitle(requireVault(), path, title),
+  );
+  ipcMain.handle(IPC.newDrawing, (_event, folder: string) => createDrawing(requireVault(), folder));
+  ipcMain.handle(IPC.readDrawing, (_event, path: string) => readDrawing(requireVault(), path));
+  ipcMain.handle(
+    IPC.saveDrawing,
+    async (_event, path: string, raw: string, hash: string, root: string) => {
+      const vault = requireVault();
+      if (vault.root !== root) throw new Error('Vault changed.');
+      try {
+        return { path, hash: await saveDrawing(vault, path, raw, hash) };
+      } catch (error) {
+        if (!(error instanceof NoteConflictError)) throw error;
+        const copy = await createDrawing(vault, '', raw);
+        return { path: copy, hash: await hashNote(vault, copy) };
+      }
+    },
   );
   ipcMain.handle(IPC.newNote, (_event, folder: string) =>
     createNoteWithUniqueName(requireVault(), folder, 'Untitled'),

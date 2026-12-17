@@ -6,7 +6,11 @@
  * See docs/architecture/data-model.md § "The vault".
  */
 
-/** Extension of a JSON-format note (a BlockNote envelope) — the fidelity-max format (ADR 0001). */
+export const DRAWING_EXTENSION = '.excalidraw';
+export function isDrawing(path: string) {
+  return path.endsWith(DRAWING_EXTENSION);
+}
+
 export const NOTE_EXTENSION = '.note.json';
 
 /** Extension of a Markdown-format note (YAML frontmatter + Markdown body) — ADR 0013. */
@@ -168,17 +172,18 @@ export function isNoteFile(relPath: string): boolean {
 /** The on-disk entry name used as an order key: the dir name for a folder, the filename for a note. */
 export function entryName(node: {
   name: string;
-  type: 'folder' | 'note';
+  type: 'folder' | 'note' | 'drawing';
   format?: NoteFormatId;
 }): string {
   if (node.type === 'folder') return node.name;
+  if (node.type === 'drawing') return node.name + DRAWING_EXTENSION;
   return `${node.name}${NOTE_FORMAT_EXTENSIONS[node.format ?? DEFAULT_NOTE_FORMAT]}`;
 }
 
 /** A note's display name from its path: the filename without whichever note extension it carries. */
 export function noteDisplayName(path: string): string {
   const base = path.split('/').pop() ?? path;
-  const ext = noteExtensionOf(base);
+  const ext = isDrawing(base) ? DRAWING_EXTENSION : noteExtensionOf(base);
   return ext ? base.slice(0, -ext.length) : base;
 }
 

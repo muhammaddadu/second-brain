@@ -73,7 +73,8 @@ export function useUndo(onAfter: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
-      if (inTextField()) return; // let the editor / inputs handle their own undo while typing
+      if (e.defaultPrevented || inTextField() || document.activeElement?.closest('.excalidraw'))
+        return; // let the editor / inputs handle their own undo while typing
       e.preventDefault();
       void (e.shiftKey ? redo() : undo());
     };

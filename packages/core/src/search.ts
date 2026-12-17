@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { SQLInputValue, StatementSync } from 'node:sqlite';
+import { drawingText } from './drawing.js';
 import {
   cosineSimilarity,
   decodeVector,
@@ -21,7 +22,9 @@ import {
 import { noteFormatForPath } from './note-format.js';
 import {
   BRAIN_DIR,
+  DRAWING_EXTENSION,
   INDEX_DB,
+  isDrawing,
   NOTE_EXTENSIONS,
   noteDisplayName,
   noteTitle,
@@ -351,14 +354,15 @@ export function openSearchIndex(
       // Prefer exact names, and preserve highlighted body snippets on overlapping hits.
       const needle = query.trim();
       // Strip registered suffixes before matching so "note" does not match every JSON file.
-      const stem = `CASE ${NOTE_EXTENSIONS.map(() => 'WHEN substr(path,-?)=? THEN substr(path,1,length(path)-?)').join(' ')} ELSE path END`;
+      const extensions = [...NOTE_EXTENSIONS, DRAWING_EXTENSION];
+      const stem = `CASE ${extensions.map(() => 'WHEN substr(path,-?)=? THEN substr(path,1,length(path)-?)').join(' ')} ELSE path END`;
       const names = db.all(
         `SELECT path,title,substr((SELECT text FROM chunks WHERE path=notes.path ORDER BY pos LIMIT 1),1,160) AS excerpt
         FROM notes WHERE instr(lower(title),lower(?))>0 OR instr(lower(${stem}),lower(?))>0
         ORDER BY title = ? COLLATE NOCASE DESC, length(title), path LIMIT ?`,
         [
           needle,
-          ...NOTE_EXTENSIONS.flatMap((ext) => [ext.length, ext, ext.length]),
+          ...extensions.flatMap((ext) => [ext.length, ext, ext.length]),
           needle,
           needle,
           limit,
@@ -551,7 +555,9 @@ async function readChange(
   }
   const hash = createHash('sha256').update(raw).digest('hex');
   if (previous === hash) return null;
-  const { meta, text } = await noteFormatForPath(path).readText(raw);
+  const { meta, text } = isDrawing(path)
+    ? drawingText(raw)
+    : await noteFormatForPath(path).readText(raw);
   return {
     path,
     previous,
@@ -603,7 +609,7 @@ async function readSafely(vault: Vault, path: string, previous: string | null) {
 
 /** A deliberate full rebuild is atomic. Ordinary startup uses incremental sync instead. */
 export async function rebuildIndex(vault: Vault, index: SearchIndex): Promise<void> {
-  const paths = collectNotePaths(await listTree(vault.root));
+  const paths = collectNotePaths(await listTree(vault.root), true);
   await index.transaction(async () => {
     index.clear();
     for (const path of paths) {
@@ -624,7 +630,7 @@ export async function syncIndex(
   changedPaths?: readonly string[],
 ): Promise<void> {
   const snapshot = changedPaths ? null : index.indexedHashes();
-  const paths = new Set(changedPaths ?? collectNotePaths(await listTree(vault.root)));
+  const paths = new Set(changedPaths ?? collectNotePaths(await listTree(vault.root), true));
   const changes: IndexChange[] = [];
   async function flush() {
     if (changes.length === 0) return;

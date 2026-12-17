@@ -5,7 +5,7 @@
  * the renderer holds only UI state. A watcher subscription refreshes the tree live (E3).
  */
 import type { TreeNode } from '@brain/core';
-import { isNoteFile } from '@brain/core/paths';
+import { isDrawing, isNoteFile } from '@brain/core/paths';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,7 +14,7 @@ import {
   Search,
   Settings as SettingsIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { Appearance, IndexStatus, VaultInfo } from '../../shared/ipc';
 import { DEFAULT_ROUTE, type Route, routeFromUrl } from '../../shared/route';
 import { DatabaseView } from './database/DatabaseView';
@@ -40,6 +40,11 @@ import { useUndo } from './shell/useUndo';
 import { VaultSwitcher } from './shell/VaultSwitcher';
 import { FolderTree } from './sidebar/FolderTree';
 import { firstNotePath } from './sidebar/folder-tree-logic';
+
+const DrawingView = lazy(async () => {
+  Object.assign(window, { EXCALIDRAW_ASSET_PATH: new URL('./', document.baseURI).href });
+  return import('./editor/DrawingView');
+});
 
 type Phase =
   | { name: 'loading' }
@@ -159,7 +164,7 @@ function Workspace({
     void refreshTree();
     const unsubscribeChange = window.vault.onVaultChange(({ type, path }) => {
       // A content-only save cannot change the filename tree.
-      if (type === 'change' && isNoteFile(path)) return;
+      if (type === 'change' && (isNoteFile(path) || isDrawing(path))) return;
       if (debounce.current) clearTimeout(debounce.current);
       debounce.current = setTimeout(() => void refreshTree(), 150);
     });
@@ -316,6 +321,10 @@ function Workspace({
               folder={route.path}
               onOpenNote={(path) => navigate({ name: 'note', path })}
             />
+          ) : selectedPath && isDrawing(selectedPath) ? (
+            <Suspense fallback={<p className="text-muted p-5 text-sm">Opening drawing…</p>}>
+              <DrawingView root={info.root} key={selectedPath} path={selectedPath} />
+            </Suspense>
           ) : (
             <NoteView
               path={selectedPath}

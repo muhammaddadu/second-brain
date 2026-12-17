@@ -216,7 +216,9 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
       isRecallWorthwhile(parsed.userPrompt)
     ) {
       const { recallForPrompt } = await import('./recall-hook.js');
-      const env = boolFlag(argv, 'context-only') ? {} : io.env;
+      const env = boolFlag(argv, 'context-only')
+        ? { BRAIN_DESKTOP_PROFILE: io.env.BRAIN_DESKTOP_PROFILE }
+        : io.env;
       const context = await recallForPrompt(
         vaultRoot,
         parsed.userPrompt,

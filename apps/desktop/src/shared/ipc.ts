@@ -49,6 +49,9 @@ export const IPC = {
   saveBlocks: 'vault:save-blocks',
   setTags: 'vault:set-tags',
   setTitle: 'vault:set-title',
+  newDrawing: 'vault:new-drawing',
+  readDrawing: 'vault:read-drawing',
+  saveDrawing: 'vault:save-drawing',
   newNote: 'vault:new-note',
   newFolder: 'vault:new-folder',
   rename: 'vault:rename',
@@ -319,6 +322,14 @@ export interface VaultApi {
   /** Set the note's title and rename its file to match; returns the (possibly new) path. */
   setTitle(path: string, title: string): Promise<SetTitleResult>;
   /** Create a new note in `folder` (vault-relative, '' for root); returns the created path. */
+  newDrawing(folder: string): Promise<string>;
+  readDrawing(path: string): Promise<{ raw: string; hash: string }>;
+  saveDrawing(
+    path: string,
+    raw: string,
+    hash: string,
+    root: string,
+  ): Promise<{ path: string; hash: string }>;
   newNote(folder: string): Promise<string>;
   /** Create a new folder under `parent` (vault-relative, '' for root); returns the created path. */
   newFolder(parent: string, base?: string): Promise<string>;

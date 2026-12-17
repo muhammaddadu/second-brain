@@ -6,11 +6,13 @@
 
 ## Background search
 
-Opening a vault starts a watcher and returns control to the editor. Once the watcher is ready, the search process checks files against their stored hashes. It prunes offline deletions in one transaction. Opening the same vault still checks the files because other tools can edit them while the app is closed.
+Opening a vault starts a watcher and returns control to the editor. Once the watcher is ready, the search process checks files against their stored hashes. It groups offline deletions into batches of up to 128 changes. Opening the same vault still checks the files because other tools can edit them while the app is closed.
 
 Main sends conflict notifications separately and groups changed paths in 100 ms windows. The search process reads each path’s final state and serialises writes. It caches link targets and re-resolves them when notes change. The index only needs new vectors for changed passages or a different model. A late embedding can only be saved against the same text and active provider.
 
-Keyword results appear first. The palette waits briefly before asking for semantic results and keeps the selected note fixed once you start navigating. Pausing embeddings leaves keyword search running. Closing the last window on macOS leaves the app running. Quitting stops the watcher and workers. On Windows and Linux closing the last window quits the app.
+Keyword results appear first. The palette waits briefly before asking for semantic results and keeps the selected note fixed once you start navigating. Pausing embeddings leaves keyword search running. Closing the last window or quitting releases the desktop search process. If the owner enabled [indexing after quit](../guides/getting-started.md#keep-search-up-to-date-after-quitting), a separate watcher uses the bundled Node runtime. Only a disposable child process loads model weights. The next window removes the watcher’s session file before opening a new index handle.
+
+The editor, CLI, MCP and prompt hooks call the same core ranking function, `hybridSearch`, against the same per-vault SQLite index. The desktop keeps an open handle and an adapter. CLI and MCP use `searchVault` to reconcile files before a query and remove the editor’s snippet highlighting. The prompt hook shares the local provider and ranking but checks freshness separately and applies the owner’s match threshold before sharing excerpts.
 
 ## Shape
 

@@ -18,7 +18,7 @@ A thin shell over core ([E5](../product/epics/E5-cli.md)) for agents/scripts and
 |---------|------|
 | \`brain tree\` / \`list\` | print the folder/note tree |
 | \`brain read <path>\` | show a note (title + text; \`--json\` = the envelope) |
-| \`brain search <query> [--limit N]\` | search — semantic when \`BRAIN_EMBED\` is set, else keyword |
+| \`brain search <query> [--limit N]\` | search the same index as the editor |
 | \`brain recall <path> [--hops N] [--kinds …] [--limit N]\` | multi-hop related notes from a seed (graph walk; \`--json\` for trails) |
 | \`brain create <path> [--title T] [--tags a,b] [--content "markdown"]\` | create a note |
 | \`brain update <path> [--title] [--tags] [--content]\` | update title / tags / body |
@@ -26,7 +26,11 @@ A thin shell over core ([E5](../product/epics/E5-cli.md)) for agents/scripts and
 | \`brain rules\` | print the vault's \`RULES.md\` |
 | \`brain index rebuild\` | rebuild the derived search index |
 
-**Semantic search from the CLI:** the CLI is plain Node (no app keychain), so an embedding provider is configured via environment — `BRAIN_EMBED` (kind), `BRAIN_EMBED_MODEL`, `BRAIN_EMBED_BASE_URL`, `BRAIN_EMBED_API_KEY`, `BRAIN_EMBED_REGION`, `BRAIN_EMBED_CACHE`. Local / on-device providers need no key. Unset → keyword only. Same core retrieval as the app.
+The editor, CLI and MCP share one index and ranking algorithm. For vaults in the desktop app’s recent list, the CLI and MCP automatically use its downloaded built-in model when semantic search is enabled. They fall back to keywords if the model is missing. They never inherit a cloud endpoint or credentials. To use a different desktop profile, set `BRAIN_DESKTOP_PROFILE` to its user data directory. To force keyword search, set `BRAIN_EMBED=off`.
+
+For an explicit provider override, use `BRAIN_EMBED` (kind), `BRAIN_EMBED_MODEL`, `BRAIN_EMBED_BASE_URL`, `BRAIN_EMBED_API_KEY`, `BRAIN_EMBED_REGION` and `BRAIN_EMBED_CACHE` as appropriate. Using a different model can change results. Only an explicitly configured built-in provider can download missing weights.
+
+Search includes filenames and visible labels in `.excalidraw` drawings. Use `brain read Plan.excalidraw` or the MCP `read_note` tool for labels, or `brain read Plan.excalidraw --json` for the complete scene including embedded images. Keep drawings in their native format. Note update commands expect Markdown or note JSON.
 
 ## MCP surface — `brain-mcp` (shipped)
 
@@ -41,7 +45,7 @@ claude mcp add second-brain -- node packages/mcp/dist/index.js --vault /path/to/
 |------|------|
 | `get_rules` | the owner's `RULES.md` — every write-tool description tells agents to call this first |
 | `list_tree` | folder/note hierarchy as JSON |
-| `search` | ranked hits with snippets — keyword, plus semantic when `BRAIN_EMBED*` env is set (same env contract as the CLI) |
+| `search` | ranked hits with snippets, using the same search settings as the CLI |
 | `recall` | multi-hop related notes from a seed path (wikilinks / tags / semantic edges); returns trails + edge kinds as JSON ([E11](../product/epics/E11-multi-hop-recall.md)) |
 | `read_note` | title + tags + Markdown body |
 | `create_note` / `update_note` | write with **Markdown content** (core converts; a title change renames the file, same as the app) |
@@ -73,7 +77,7 @@ To share matching notes too, choose 50%, 75% or all key terms. The hook looks fo
 
 **Disconnect** removes this vault’s managed entries. The app leaves other hooks in place and refuses to overwrite unfamiliar or invalid config structures. Don’t install the CLI hooks and desktop hooks for the same agent together.
 
-For semantic queries from the CLI or MCP, set `BRAIN_EMBED=builtin`, `BRAIN_EMBED_MODEL` to the same model ID used in the desktop app and `BRAIN_EMBED_CACHE` to its models directory. This avoids replacing vectors when switching surfaces. The CLI can download missing weights when you explicitly configure the built-in provider.
+The desktop prompt hook uses the same downloaded model as the app. It ignores remote provider overrides. With a large model, a fresh hook process may take longer to start than keyword search.
 
 ## Ambient surface — `brain-hook` (shipped)
 

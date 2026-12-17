@@ -49,6 +49,10 @@ const vault: VaultApi = {
     ipcRenderer.invoke(IPC.saveBlocks, path, blocks, baseHash),
   setTags: (path, tags) => ipcRenderer.invoke(IPC.setTags, path, tags),
   setTitle: (path, title) => ipcRenderer.invoke(IPC.setTitle, path, title),
+  newDrawing: (folder) => ipcRenderer.invoke(IPC.newDrawing, folder),
+  readDrawing: (path) => ipcRenderer.invoke(IPC.readDrawing, path),
+  saveDrawing: (path, raw, hash, root) =>
+    ipcRenderer.invoke(IPC.saveDrawing, path, raw, hash, root),
   newNote: (folder) => ipcRenderer.invoke(IPC.newNote, folder),
   newFolder: (parent, base) => ipcRenderer.invoke(IPC.newFolder, parent, base),
   rename: (path, newName) => ipcRenderer.invoke(IPC.rename, path, newName),

@@ -12,6 +12,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   entryName,
+  isDrawing,
   isIgnoredDirName,
   isNoteFile,
   type NoteFormatId,
@@ -20,7 +21,7 @@ import {
   ORDER_FILE,
 } from './paths.js';
 
-export type TreeNodeType = 'folder' | 'note';
+export type TreeNodeType = 'folder' | 'note' | 'drawing';
 
 export interface TreeNode {
   /** Folder name, or a note's filename without its note extension. */
@@ -85,6 +86,8 @@ async function listDir(absDir: string, relDir: string): Promise<TreeNode[]> {
         type: 'folder',
         children: await listDir(join(absDir, entry.name), relPath),
       });
+    } else if (entry.isFile() && isDrawing(relPath)) {
+      notes.push({ name: noteDisplayName(entry.name), path: relPath, type: 'drawing' });
     } else if (entry.isFile() && isNoteFile(relPath)) {
       // Format comes from the file's own extension; a vault may hold both (ADR 0013).
       const format = noteFormatOf(entry.name);
@@ -108,11 +111,12 @@ export async function listTree(vaultRoot: string): Promise<TreeNode[]> {
 }
 
 /** Every note path in a tree, depth-first — the shared walk for indexing/export. */
-export function collectNotePaths(nodes: TreeNode[]): string[] {
+export function collectNotePaths(nodes: TreeNode[], includeDrawings = false): string[] {
   const paths: string[] = [];
   const collect = (list: TreeNode[]) => {
     for (const node of list) {
-      if (node.type === 'note') paths.push(node.path);
+      if (node.type === 'note' || (includeDrawings && node.type === 'drawing'))
+        paths.push(node.path);
       else if (node.children) collect(node.children);
     }
   };

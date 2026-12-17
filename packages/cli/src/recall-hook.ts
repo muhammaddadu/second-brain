@@ -11,7 +11,6 @@
 
 import {
   DEFAULT_RECALL_BUDGET,
-  embeddingAdapterFromEnv,
   hashNote,
   hybridSearch,
   indexPath,
@@ -24,6 +23,7 @@ import {
   recallQueries,
   SNIPPET_CLOSE,
   SNIPPET_OPEN,
+  searchProvider,
   syncIndex,
 } from '@brain/core';
 import { matchingNotes } from '@brain/core/ambient';
@@ -67,7 +67,7 @@ export async function recallForPrompt(
     }
     // Semantic search only when the owner configured a provider; keyword-only otherwise, which keeps
     // recall working offline and adds no egress (PRD §4.1).
-    const provider = await embeddingAdapterFromEnv(env);
+    const provider = await searchProvider(vault, env);
 
     const queries = recallQueries(prompt, minimum);
     for (const [i, query] of queries.entries()) {

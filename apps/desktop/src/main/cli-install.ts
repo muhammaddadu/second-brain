@@ -7,6 +7,7 @@
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, delimiter, join } from 'node:path';
+import { quoteArgument } from '@brain/core/hook-install';
 import { app } from 'electron';
 import type { CliStatus } from '../shared/ipc';
 
@@ -60,12 +61,13 @@ function cliEntry(): string {
 }
 
 function renderWrapper(): string {
-  const electron = process.execPath;
-  const entry = cliEntry();
+  const electron = quoteArgument(process.execPath);
+  const entry = quoteArgument(cliEntry());
+  const profile = app.getPath('userData');
   if (isWindows) {
-    return `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${electron}" "${entry}" %*\r\n`;
+    return `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\nset "BRAIN_DESKTOP_PROFILE=${profile.replaceAll('%', '%%')}"\r\n${electron} ${entry} %*\r\n`;
   }
-  return `#!/bin/sh\n# Installed by Second Brain (Settings → Agent access). Runs the brain CLI with the app's runtime.\nexport ELECTRON_RUN_AS_NODE=1\nexec "${electron}" "${entry}" "$@"\n`;
+  return `#!/bin/sh\n# Installed by Second Brain (Settings → Agent access). Runs the brain CLI with the app's runtime.\nexport ELECTRON_RUN_AS_NODE=1\nexport BRAIN_DESKTOP_PROFILE=${quoteArgument(profile)}\nexec ${electron} ${entry} "$@"\n`;
 }
 
 export async function cliStatus(): Promise<CliStatus> {
