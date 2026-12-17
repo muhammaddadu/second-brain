@@ -1,95 +1,90 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Ambient } from './components/Ambient';
 import { Download } from './components/Download';
-import { Features } from './components/Features';
-import { Footer } from './components/Footer';
-import { Gallery } from './components/Gallery';
 import { Hero } from './components/Hero';
-import { Nav } from './components/Nav';
+import { Brand, Icon, Nav } from './components/Nav';
 import { Product } from './components/Product';
-import { StarCta } from './components/StarCta';
-import { ValueProps } from './components/ValueProps';
-import { Vision } from './components/Vision';
-import {
-  detectPlatform,
-  fetchLatestRelease,
-  type PlatformId,
-  RELEASES_URL,
-  type ReleaseInfo,
-} from './lib/downloads';
+import { asset } from './lib/assets';
+import { fetchLatestRelease, GITHUB_URL, GUIDES, type ReleaseInfo } from './lib/downloads';
 import { ThemeProvider } from './lib/theme';
 
-function primaryCta(
-  release: ReleaseInfo | null,
-  detected: PlatformId,
-): {
-  href: string;
-  label: string;
-} {
-  if (!release) {
-    return { href: '#download', label: 'Download for your OS' };
-  }
-  const match =
-    release.downloads.find((d) => d.id === detected) ??
-    release.downloads.find((d) => d.id.startsWith('mac') && detected.startsWith('mac')) ??
-    release.downloads[0];
-  if (!match) {
-    return { href: RELEASES_URL, label: 'Download' };
-  }
-  const short =
-    match.id === 'mac-arm64' || match.id === 'mac-x64'
-      ? 'Download for macOS'
-      : match.id === 'windows'
-        ? 'Download for Windows'
-        : match.id === 'linux'
-          ? 'Download for Linux'
-          : 'Download';
-  return { href: match.url, label: short };
-}
-
-function AppShell() {
-  const detected = useMemo(() => detectPlatform(), []);
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchLatestRelease().then((info) => {
-      if (!cancelled) {
-        setRelease(info);
-        setLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const cta = primaryCta(release, detected);
-
-  return (
-    <div id="top" className="paper-grain min-h-screen bg-paper text-ink">
-      <Nav />
-      <main>
-        <Hero primaryDownloadHref={cta.href} primaryDownloadLabel={cta.label} />
-        <Vision />
-        <ValueProps />
-        <Ambient />
-        <Features />
-        <Gallery />
-        <Product />
-        <Download release={release} detected={detected} loading={loading} />
-        <StarCta />
-      </main>
-      <Footer />
-    </div>
-  );
-}
+const questions = [
+  [
+    'Can I keep my Markdown files?',
+    'Yes. Open the folder and edit your .md files in place. You can also create rich notes in JSON, organise them in tables and boards, and export your notes to Markdown. Drawings stay in Excalidraw format.',
+  ],
+  [
+    'Does anything leave my computer?',
+    'Notes and the search index live on your computer. Built-in search models work offline once downloaded. If you choose a remote model, it receives the text it processes. Connected agents can pass rules, paths and excerpts to their providers.',
+  ],
+  [
+    'Do I need to run an AI model?',
+    'No. Keyword search works straight away. To search by meaning, download a built-in model or connect Ollama or LM Studio. On supported Macs, Apple Intelligence can summarise search results when you ask.',
+  ],
+  [
+    'What happens when I quit the app?',
+    'By default, Second Brain checks for changes the next time you open it. To keep the last folder up to date, choose a built-in model and enable background indexing in Settings → Semantic search. The helper waits for external power and groups rapid edits together.',
+  ],
+  [
+    'Which agents can I connect?',
+    'On macOS and Linux, connect Codex, Claude Code or Gemini CLI in Settings. On Windows, use the command line. Other tools can work with the same files through the MCP server.',
+  ],
+  [
+    'Can an agent change my notes?',
+    'The desktop connection shares context without granting write access. Agents with file access, the CLI or the MCP server can write notes. The optional Claude Code capture hook can file updates automatically. Keep backups and avoid editing the same note at the same time.',
+  ],
+] as const;
 
 export default function App() {
+  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchLatestRelease(controller.signal).then((info) => {
+      if (!controller.signal.aborted) setRelease(info);
+    });
+    return () => controller.abort();
+  }, []);
   return (
     <ThemeProvider>
-      <AppShell />
+      <div id="top">
+        <Nav />
+        <main id="main">
+          <Hero release={release} />
+          <Product />
+          <Ambient />
+          <section id="questions" className="wrap spread">
+            <div>
+              <h2>Questions</h2>
+              <a className="text-link" href={`${GUIDES}/getting-started.md`}>
+                Read the guide <Icon name="external" />
+              </a>
+              <img
+                className="map"
+                src={asset('map.webp')}
+                alt=""
+                loading="lazy"
+                width={720}
+                height={360}
+              />
+            </div>
+            <div className="answers">
+              {questions.map(([q, a]) => (
+                <details key={q}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+          <Download release={release} />
+        </main>
+        <footer className="wrap">
+          <Brand />
+          <a href={GITHUB_URL}>GitHub</a>
+          <a href={`${GITHUB_URL}/issues`}>Report an issue</a>
+          <a href="#top">Back to top ↑</a>
+        </footer>
+      </div>
     </ThemeProvider>
   );
 }

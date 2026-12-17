@@ -1,76 +1,117 @@
+import { useEffect, useRef, useState } from 'react';
 import { asset } from '../lib/assets';
-import { GITHUB_URL, STAR_URL } from '../lib/downloads';
+import { GITHUB_URL } from '../lib/downloads';
 import { useTheme } from '../lib/theme';
+
+export function Brand() {
+  return (
+    <a className="brand" href="#top">
+      <img src={asset('icon.webp')} alt="" width={40} height={40} />
+      Second Brain
+    </a>
+  );
+}
+
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+const paths = {
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  external: 'M5 19 19 5M6 5h13v13',
+  next: 'M4 12h16m-6-6 6 6-6 6',
+  menu: 'M3 7h18M3 16h18',
+  close: 'M4 4l16 16M4 20 20 4',
+  expand: 'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5',
+  write: 'M15 5l4 4M5 15 17 3a2.8 2.8 0 0 1 4 4L9 19l-6 2z',
+  draw: 'M4 17C14 4 1 2 3 13c2 13 10-15 11-3s4 2 7 1M3 21h18',
+  find: 'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+  graph:
+    'M8 11l8-5M8 14l8 4M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+};
 
 export function Nav() {
   const { theme, toggle } = useTheme();
-
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !trigger.current?.contains(event.target)) setOpen(false);
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && !event.target.closest('#links')) dismiss(event);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('focusin', onFocus);
+    document.addEventListener('click', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('focusin', onFocus);
+      document.removeEventListener('click', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   return (
-    <header className="sticky top-0 z-40 border-b border-edge/70 bg-paper/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
-        <a href="#top" className="flex items-center gap-2.5 no-underline">
-          <img src={asset('icon.webp')} alt="" width={28} height={28} className="rounded-md" />
-          <span className="font-serif text-lg font-semibold tracking-tight text-ink">
-            Second Brain
-          </span>
-        </a>
-
-        <nav className="flex items-center gap-1 sm:gap-2" aria-label="Primary">
-          <a
-            href="#vision"
-            className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
-          >
-            Vision
-          </a>
-          <a
-            href="#ambient"
-            className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
-          >
-            Ambient
-          </a>
-          <a
-            href="#features"
-            className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
-          >
-            Features
-          </a>
-          <a
-            href="#download"
-            className="rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink"
-          >
-            Download
-          </a>
-          <a
-            href={STAR_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden rounded-md px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:text-ink sm:inline"
-          >
-            Star
+    <header>
+      <a href="#main" className="skip">
+        Skip to content
+      </a>
+      <div className="wrap masthead">
+        <Brand />
+        <button
+          ref={trigger}
+          className="menu icon"
+          type="button"
+          aria-controls="links"
+          aria-label="Menu"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name={open ? 'close' : 'menu'} />
+        </button>
+        <nav id="links" aria-label="Main" data-open={open}>
+          <a href="#product">Product tour</a>
+          <a href="#ambient">AI agents</a>
+          <a href="#questions">FAQ</a>
+          <a href="#download">Download</a>
+        </nav>
+        <div className="tools">
+          <a href={GITHUB_URL} className="github" aria-label="Second Brain on GitHub">
+            <GitHubIcon />
+            <span>GitHub</span>
           </a>
           <button
             type="button"
+            className="icon"
             onClick={toggle}
-            className="ml-1 inline-flex h-9 w-9 items-center justify-center rounded-md border border-edge bg-raised text-ink transition-colors hover:border-accent/40"
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-1 inline-flex h-9 w-9 items-center justify-center rounded-md border border-edge bg-raised text-ink transition-colors hover:border-accent/40"
-            aria-label="GitHub repository"
-          >
-            <GitHubIcon />
-          </a>
-        </nav>
+        </div>
       </div>
     </header>
   );
 }
-
 function MoonIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">

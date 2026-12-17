@@ -184,3 +184,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The canvas rendered correctly, but Chromium reported hundreds of blocked CDN font requests.
 **Why:** Excalidraw 0.18 appended a remote fallback even with the local asset path configured.
 **Fix / Correct approach:** Bundle the font files, remove the SDK’s fallback when bundling and test the built editor for blocked font loads. Keep the local content security policy in place.
+
+## Check enlarged screenshots with a keyboard (2026-12-17)
+
+**What went wrong:** On a narrow viewport, a screenshot opened in a modal but keyboard users could not pan across it.
+**Why:** The close button received focus and the horizontal scroll area had no tab stop.
+**Fix / Correct approach:** Make the labelled scroll area focusable and give it a visible inset outline. Test Tab, arrow keys, Escape and focus return with the dialog open at phone width.

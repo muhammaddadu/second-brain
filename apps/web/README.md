@@ -17,7 +17,13 @@ The site sells the **shipped** product only:
 
 Do **not** market cloud-hosted memory, folderless auto-organisation, or other concepts still parked in [E10](../../docs/product/epics/E10-deeper-memory-semantics.md) until those themes are accepted and shipped.
 
-Visual language (card flows, multi-agent fan-in, labeled graph nodes) may borrow grammar from external comps; claims must stay ours.
+## Design and verification
+
+The one-page tour follows a sample walking guide through the editor, Excalidraw, search and graph. The screenshots under `public/shots` come from a production-mode desktop build with synthetic notes. Keep paths, accounts and personal material out of captures. The swallow, lake and map are original AI-generated illustrations. The agent example uses three fixed excerpts to show how the four matching options change what a connected client receives. It never reads a visitor’s notes or contacts an AI provider.
+
+The previous long, diagram-led page made people scroll past the explanation to see the app. The new design keeps the paper palette, serif type, icon and dark theme. A single illustrated opening leads into a screenshot tour. The same example explains agent access below it. See the [sharing image](public/og-card.png) and [editor screenshot](public/shots/write.webp).
+
+When changing the page, check both themes and the GitHub Pages base path. At phone widths, check the menu with Escape and Tab, pan the enlarged image with the keyboard, and check that the download list names each architecture. Check the FAQ and the agent example in each state. Reduced motion must leave everything visible. Test without JavaScript and with the GitHub API blocked. Both paths should offer a link to the latest release.
 
 ## Commands
 
@@ -48,18 +54,6 @@ VITE_BASE=/second-brain/ VITE_SITE_URL=https://muhammaddadu.github.io/second-bra
   pnpm --filter @brain/web build
 ```
 
-Download buttons resolve the latest GitHub Release via the public API and link **directly** to installer assets (`browser_download_url`).
+The download list resolves the latest GitHub Release via the public API and links directly to installer assets. Let visitors choose their processor. A browser’s platform string can hide an Intel Mac or report an iPad as a Mac. Never substitute a different architecture when a build is missing.
 
-## Images
-
-Prefer **WebP** under `public/` (shots, illustrations, demo). Convert with `img2webp`:
-
-```sh
-# static
-img2webp -lossy -q 82 input.png -o output.webp
-
-# animated (from frames)
-img2webp -mixed -q 75 -d 100 frame-01.png frame-02.png -o demo.webp
-```
-
-Keep `icon.png` and `og-card.png` as PNG for favicon / Open Graph compatibility.
+Use WebP for illustrations and lossless WebP for screenshots. Keep `icon.png` and the 1200 × 630 `og-card.png` for favicon and sharing compatibility.
