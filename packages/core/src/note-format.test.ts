@@ -304,6 +304,16 @@ describe('readText (cheap derived-view read)', () => {
     expect(text).toBe('Plain\n\nJust text.');
   });
 
+  it('keeps a damaged note searchable without indexing its header or allowing a lossy save', async () => {
+    const raw = '---\ntitle: Broken: header\nsecret: omitted\n---\n\n# Trail guide\n\n[[Maps]]';
+    expect(await noteFormat('markdown').readText(raw)).toEqual({
+      meta: {},
+      text: 'Trail guide\n\n[[Maps]]',
+    });
+    await expect(noteFormat('markdown').parse(raw)).rejects.toThrow(NoteParseError);
+    expect(() => readMarkdownNoteText('---\nversion: 99\n---\nBody')).toThrow(NoteParseError);
+  });
+
   it('agrees with the full parse on the note\u2019s text content', async () => {
     const source = '---\ntitle: T\n---\n\n# Heading\n\n- one\n- two\n';
     const viaBlocks = blocksToText((await parseMarkdownNote(source)).blocks);

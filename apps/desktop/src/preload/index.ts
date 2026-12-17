@@ -45,6 +45,8 @@ const vault: VaultApi = {
   info: () => ipcRenderer.invoke(IPC.vaultInfo),
   tree: () => ipcRenderer.invoke(IPC.vaultTree),
   readNote: (path) => ipcRenderer.invoke(IPC.readNote, path),
+  repairFrontmatter: (path, header, hash, root) =>
+    ipcRenderer.invoke(IPC.repairFrontmatter, path, header, hash, root),
   saveBlocks: (path, blocks, baseHash) =>
     ipcRenderer.invoke(IPC.saveBlocks, path, blocks, baseHash),
   setTags: (path, tags) => ipcRenderer.invoke(IPC.setTags, path, tags),

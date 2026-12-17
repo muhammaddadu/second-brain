@@ -38,12 +38,14 @@ import {
   type PropertyType,
   type ProviderKind,
   type RecallRelatedOptions,
+  type RepairResult,
   readDatabase,
   readDrawing,
-  readNote,
+  readEditorNote,
   readRules,
   renameFolder,
   renameNote,
+  repairFrontmatter,
   restoreFromTrash,
   saveDrawing,
   scanLocalProviders,
@@ -68,7 +70,6 @@ import {
   type IndexStatus,
   IPC,
   type ProviderSecretInput,
-  type ReadNoteResult,
   type RecentVault,
   type SaveResult,
   type SetTagsResult,
@@ -306,11 +307,21 @@ function registerHandlers(): void {
 
   ipcMain.handle(IPC.vaultInfo, (): VaultInfo => infoOf(requireVault()));
   ipcMain.handle(IPC.vaultTree, () => listTree(requireVault().root));
-  ipcMain.handle(IPC.readNote, async (_event, path: string): Promise<ReadNoteResult> => {
-    const vault = requireVault();
-    const [note, hash] = await Promise.all([readNote(vault, path), hashNote(vault, path)]);
-    return { note, hash };
-  });
+  ipcMain.handle(IPC.readNote, (_event, path: string) => readEditorNote(requireVault(), path));
+  ipcMain.handle(
+    IPC.repairFrontmatter,
+    async (
+      _event,
+      path: string,
+      header: string,
+      hash: string,
+      root: string,
+    ): Promise<RepairResult> => {
+      const vault = requireVault();
+      if (vault.root !== root) return { status: 'conflict' };
+      return repairFrontmatter(vault, path, header, hash);
+    },
+  );
   ipcMain.handle(
     IPC.saveBlocks,
     async (_event, path: string, blocks: unknown[], baseHash: string): Promise<SaveResult> => {

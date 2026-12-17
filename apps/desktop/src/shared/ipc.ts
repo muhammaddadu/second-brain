@@ -8,10 +8,10 @@ import type {
   DatabaseRow,
   DatabaseSchema,
   DiscoveredProvider,
+  EditorNote,
   EmbeddingSettings,
   GraphData,
   ImportResult,
-  NoteEnvelope,
   NoteFormatId,
   NoteRef,
   PropertyType,
@@ -19,6 +19,7 @@ import type {
   ProviderSecrets,
   RecallRelatedOptions,
   RecallResult,
+  RepairResult,
   SearchHit,
   TestResult,
   TreeNode,
@@ -46,6 +47,7 @@ export const IPC = {
   vaultInfo: 'vault:info',
   vaultTree: 'vault:tree',
   readNote: 'vault:read-note',
+  repairFrontmatter: 'vault:repair-frontmatter',
   saveBlocks: 'vault:save-blocks',
   setTags: 'vault:set-tags',
   setTitle: 'vault:set-title',
@@ -253,12 +255,6 @@ export type StartupState =
   | { mode: 'ready'; info: VaultInfo; route?: string }
   | { mode: 'setup'; recent: RecentVault[]; suggestedPath: string };
 
-/** A note plus the content hash it was read at — the baseline for the conflict guard. */
-export interface ReadNoteResult {
-  note: NoteEnvelope;
-  hash: string;
-}
-
 /** Result of a guarded save: the new hash, or a conflict (the file changed on disk). */
 export type SaveResult = { status: 'saved'; hash: string } | { status: 'conflict' };
 
@@ -314,7 +310,13 @@ export interface VaultApi {
   onNavigate(listener: (routeUrl: string) => void): () => void;
   info(): Promise<VaultInfo>;
   tree(): Promise<TreeNode[]>;
-  readNote(path: string): Promise<ReadNoteResult>;
+  readNote(path: string): Promise<EditorNote>;
+  repairFrontmatter(
+    path: string,
+    header: string,
+    hash: string,
+    root: string,
+  ): Promise<RepairResult>;
   /** Save blocks only if the file still matches `baseHash`; otherwise reports a conflict. */
   saveBlocks(path: string, blocks: unknown[], baseHash: string): Promise<SaveResult>;
   setTags(path: string, tags: string[]): Promise<SetTagsResult>;

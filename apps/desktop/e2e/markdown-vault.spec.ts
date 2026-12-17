@@ -37,6 +37,14 @@ async function seedMarkdownFolder(): Promise<string> {
     '---\ntitle: With header\ntags:\n  - existing\n---\n\nFrontmatter came from another tool.\n',
     'utf8',
   );
+  await writeFile(
+    join(root, 'Notes', 'Brief.md'),
+    '---\ntitle: Plans: autumn\ntags: [projects]\n---\n\nKeep the original body.  \nNext line.\n',
+  );
+  await writeFile(
+    join(root, 'Notes', 'Meeting.md'),
+    '---\ntitle: "Unclosed\n---\n\nMeeting notes.\n',
+  );
   return root;
 }
 
@@ -119,6 +127,44 @@ test.describe('an existing Markdown folder', () => {
     expect(text).toContain('I wrote this in a text editor.');
     // Still Markdown — and no stray JSON note appeared alongside it.
     await expect(stat(join(root, 'Notes', 'Hand written.note.json'))).rejects.toThrow();
+  });
+
+  test('a broken YAML header opens safely and only the corrected header is saved', async () => {
+    const file = join(root, 'Notes', 'Brief.md');
+    const before = await readFile(file, 'utf8');
+    await window.getByRole('button', { name: 'Brief', exact: true }).click();
+    const panel = window.getByTestId('header-recovery');
+    await expect(panel).toContainText('Keep the original body.');
+    await expect(panel).not.toContainText('vault:read-note');
+    await expect(window.getByTestId('note-title')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Edit header' }).click();
+    const header = panel.getByLabel('YAML header');
+    await expect(header).toHaveValue('title: Plans: autumn\ntags: [projects]\n');
+    await header.fill('title: First\ntitle: Duplicate');
+    await panel.getByRole('button', { name: 'Save header' }).click();
+    await expect(panel.getByRole('status')).toContainText('line 2');
+    expect(await readFile(file, 'utf8')).toBe(before);
+    await header.fill('title: "Plans: autumn"\ntags: [projects]');
+    await panel.getByRole('button', { name: 'Save header' }).click();
+    await expect(window.getByTestId('note-title')).toHaveValue('Plans: autumn');
+    await expect(window.locator('.bn-editor')).toContainText('Keep the original body.');
+    expect(await readFile(file, 'utf8')).toBe(before.replace('Plans: autumn', '"Plans: autumn"'));
+  });
+
+  test('a repair never overwrites an external edit', async () => {
+    await window.getByRole('button', { name: 'Meeting', exact: true }).click();
+    const panel = window.getByTestId('header-recovery');
+    await panel.getByRole('button', { name: 'Edit header' }).click();
+    await panel.getByLabel('YAML header').fill('title: My draft');
+    const file = join(root, 'Notes', 'Meeting.md');
+    const external = '---\ntitle: External edit\n---\n\nNew details.\n';
+    await writeFile(file, external);
+    await expect(panel.getByRole('alert')).toContainText('changed elsewhere');
+    await expect(panel.getByLabel('YAML header')).toHaveValue('title: My draft');
+    await expect(panel.getByRole('button', { name: 'Save header' })).toBeDisabled();
+    await panel.getByRole('button', { name: 'Reload from disk' }).click();
+    await expect(window.getByTestId('note-title')).toHaveValue('External edit');
+    expect(await readFile(file, 'utf8')).toBe(external);
   });
 
   test('a new note in this vault is a .md file', async () => {

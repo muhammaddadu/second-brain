@@ -135,6 +135,7 @@ graph LR
 ````
 
 - **Frontmatter is optional on read.** A `.md` file with no frontmatter is a valid note: title falls back to the filename, tags to empty, timestamps are seeded on first write. This is what lets an arbitrary Markdown folder open as a vault.
+- **Malformed YAML** or a header that isn’t a mapping puts the desktop editor in recovery mode. The body remains readable and searchable with no inferred metadata. Full note reads and ordinary writes still reject the malformed header. An explicit repair validates the new header, backs up the original in the vault’s trash, checks the original hash again before the atomic rename and preserves the body byte for byte.
 - **Unknown frontmatter keys are preserved verbatim** on read/write, exactly as unknown `meta` keys are in JSON — so an owner's or another tool's keys (Obsidian aliases, dataview fields) survive editing.
 - **The body is the document.** It is parsed to blocks on read and re-rendered on write via the headless converter ([ADR 0003](../adr/0003-headless-markdown-conversion-server-util.md)) — the boundary loss ADR 0001 confines to import/export is, in a Markdown vault, accepted on every save. That is the trade, and it is why the capability matrix above exists.
 - **Hard-wrapped prose is reflowed on read.** Most Markdown (and most agent output) wraps at 80–100

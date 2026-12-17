@@ -48,7 +48,9 @@ export function ConflictDiff({
   useEffect(() => {
     window.vault
       .readNote(path)
-      .then((r) => setTheirsText(blocksToPlainText(r.note.blocks)))
+      .then((r) =>
+        setTheirsText('recovery' in r ? r.recovery.body : blocksToPlainText(r.note.blocks)),
+      )
       .catch(() => setTheirsText(''));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();

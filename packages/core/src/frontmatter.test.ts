@@ -14,6 +14,13 @@ describe('splitFrontmatter', () => {
     expect(splitFrontmatter(text)).toEqual({ data: {}, body: text });
   });
 
+  it('stops at the first closing fence when the header is empty', () => {
+    expect(splitFrontmatter('---\n---\n\nNotes\n---\nDetails')).toEqual({
+      data: {},
+      body: 'Notes\n---\nDetails',
+    });
+  });
+
   it('does not mistake a horizontal rule mid-document for a header', () => {
     const text = 'Intro\n\n---\n\nMore\n';
     expect(splitFrontmatter(text).data).toEqual({});

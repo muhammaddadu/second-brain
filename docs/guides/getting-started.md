@@ -27,6 +27,12 @@ All four must pass before any change is done ([AGENTS.md → Commands](../../AGE
 - `pnpm test:e2e` — builds the app and drives real Electron with Playwright (needs a display).
 - `pnpm format` — apply Biome formatting fixes.
 
+## Fix a Markdown header
+
+If the YAML between the first two `---` lines is invalid, the desktop app shows the note’s text with autosave paused. Choose **Edit header**, correct the fields and choose **Save header**. For example, a title with a colon and a space needs quotes, as in `title: "Walks: autumn plans"`. Second Brain backs up the original in the vault’s trash and leaves the Markdown body unchanged.
+
+If you fix the file elsewhere, the note reloads automatically unless you have a header draft open. In that case, copy any edits you want to keep before choosing **Reload from disk**.
+
 ## Draw with Excalidraw
 
 Select **New drawing** in the sidebar or right-click a folder to create one there. Type a name and press Enter. To edit an existing scene, put the `.excalidraw` file anywhere in your vault and select it in the sidebar. Changes save automatically. If someone edits the same file elsewhere, choose **Reload** to open their version. If you keep editing, Second Brain puts your changes in **Recovered drawing** at the vault root.

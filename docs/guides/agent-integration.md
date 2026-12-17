@@ -10,6 +10,8 @@ The most direct way an agent works with a vault is its files. Every vault carrie
 
 For agents not yet looking at a vault, the same contract installs as a **global Claude Code skill** (`second-brain-vault`) from **Settings → Agent access** — written to `~/.claude/skills/`, with update (version-aware) and remove. One body feeds both, so the in-vault guide and the skill never drift.
 
+Search and backlinks can still find the body of a Markdown note with invalid YAML. Treat its metadata as unknown. If a full read fails, keep the original intact and use [header recovery](getting-started.md#fix-a-markdown-header) before making ordinary edits.
+
 ## CLI surface — `brain` (shipped)
 
 A thin shell over core ([E5](../product/epics/E5-cli.md)) for agents/scripts and the owner in a terminal, with the app open or closed. The vault comes from `--vault <path>` or `BRAIN_VAULT`; add `--json` to `read`/`search`/`tree`/`tag`/`rules` for stable, parseable output.

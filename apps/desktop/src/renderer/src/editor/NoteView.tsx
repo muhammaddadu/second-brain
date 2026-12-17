@@ -7,9 +7,10 @@
  * - A title-driven **rename** of the *current* note → the path changes but the content is the same,
  *   so we keep the editor mounted and just let the new path flow in (no blank, no flash).
  */
-import type { NoteEnvelope } from '@brain/core';
+import type { EditorNote } from '@brain/core';
 import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { HeaderRecovery } from './HeaderRecovery';
 import { NoteEditor } from './NoteEditor';
 
 export function NoteView({
@@ -21,8 +22,8 @@ export function NoteView({
   onOpenNote: (path: string) => void;
   onRenamed: (newPath: string) => void;
 }) {
-  const [loaded, setLoaded] = useState<{ note: NoteEnvelope; hash: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<EditorNote | null>(null);
+  const [failed, setFailed] = useState(false);
   // Bumped only on a real switch / reload — the editor is keyed by it, so a rename never remounts.
   const [mountKey, setMountKey] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -41,7 +42,7 @@ export function NoteView({
       return;
     }
     let cancelled = false;
-    setError(null);
+    setFailed(false);
     setLoaded(null);
     setMountKey((k) => k + 1);
     window.vault
@@ -49,8 +50,8 @@ export function NoteView({
       .then((result) => {
         if (!cancelled) setLoaded(result);
       })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      .catch(() => {
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
@@ -68,14 +69,24 @@ export function NoteView({
       </div>
     );
   }
-  if (error) {
+  const reload = () => setReloadNonce((n) => n + 1);
+  if (failed) {
     return (
-      <div className="text-muted mx-auto max-w-3xl px-10 py-8">Couldn’t open note: {error}</div>
+      <div className="mx-auto max-w-3xl px-10 py-8" role="alert">
+        <p>Couldn’t open this note. Check that the file is still there and you can read it.</p>
+        <button type="button" className="mt-3 underline" onClick={reload}>
+          Try again
+        </button>
+      </div>
     );
   }
   if (!loaded) {
     // Same container as the article so content doesn't jump in when it loads; a quiet placeholder.
     return <div className="mx-auto max-w-3xl px-10 py-8" aria-hidden />;
+  }
+
+  if ('recovery' in loaded) {
+    return <HeaderRecovery key={mountKey} path={path} snapshot={loaded} onReload={reload} />;
   }
 
   return (
@@ -85,7 +96,7 @@ export function NoteView({
       note={loaded.note}
       initialHash={loaded.hash}
       onOpenNote={onOpenNote}
-      onReload={() => setReloadNonce((n) => n + 1)}
+      onReload={reload}
       onRenamed={(newPath) => {
         renamedTo.current = newPath; // skip the reload the route change would otherwise trigger
         onRenamed(newPath);

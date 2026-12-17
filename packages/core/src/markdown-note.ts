@@ -10,7 +10,12 @@
  */
 import { CURRENT_ENVELOPE_VERSION, type NoteEnvelope, type NoteMeta } from './envelope.js';
 import { NoteParseError } from './errors.js';
-import { joinFrontmatter, splitFrontmatter } from './frontmatter.js';
+import {
+  FrontmatterError,
+  frontmatterSource,
+  joinFrontmatter,
+  splitFrontmatter,
+} from './frontmatter.js';
 import { blocksToMarkdown, markdownToBlocks } from './markdown.js';
 
 /** The frontmatter key holding the envelope schema version (the rest of the header is `meta`). */
@@ -39,7 +44,7 @@ function normaliseTags(value: unknown): string[] | undefined {
  * Split a `.md` note into its envelope metadata and its raw Markdown body — everything
  * {@link parseMarkdownNote} does *except* building the block document. Cheap: YAML only, no editor.
  */
-function parseMarkdownHead(text: string): { version: number; meta: NoteMeta; body: string } {
+export function parseMarkdownHead(text: string): { version: number; meta: NoteMeta; body: string } {
   const { data, body } = splitFrontmatter(text);
 
   const { [VERSION_KEY]: rawVersion, ...rest } = data;
@@ -196,8 +201,16 @@ export function markdownToPlainText(markdown: string): string {
  * blocks conversion there is what made a large Markdown vault stall the app (see LEARNINGS).
  */
 export function readMarkdownNoteText(text: string): { meta: NoteMeta; text: string } {
-  const { meta, body } = parseMarkdownHead(text);
-  return { meta, text: markdownToPlainText(body) };
+  try {
+    const { meta, body } = parseMarkdownHead(text);
+    return { meta, text: markdownToPlainText(body) };
+  } catch (error) {
+    // Search and links can use just the body. Never index broken YAML as note text.
+    if (!(error instanceof FrontmatterError)) throw error;
+    const source = frontmatterSource(text);
+    if (!source) throw error;
+    return { meta: {}, text: markdownToPlainText(source.body) };
+  }
 }
 
 /**

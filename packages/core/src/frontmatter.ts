@@ -8,7 +8,7 @@
  * save (AGENTS.md → no silent data loss). A file with no header at all is fine and common — that is
  * what makes an arbitrary Markdown folder readable.
  */
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml, YAMLParseError } from 'yaml';
 import { NoteParseError } from './errors.js';
 
 /** A Markdown file split into its frontmatter mapping and the body after it. */
@@ -24,10 +24,45 @@ const FENCE = '---';
 
 /**
  * A file opening with `---` on its own first line, up to the next `---` line. Anchored at the very
- * start so a horizontal rule further down a document is never mistaken for a header. The inner group
- * is optional so an empty header (`---\n---`) matches. `\r?` keeps CRLF files working.
+ * start so a horizontal rule further down a document is never mistaken for a header. The header stops at
+ * the first closing fence so an empty header (`---\n---`) matches. `\r?` keeps CRLF files working.
  */
-const FRONTMATTER_RE = /^---\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER_RE = /^(\uFEFF?---\r?\n)((?:[^\n]*\n)*?)(---[ \t]*(?:\r?\n|$))/;
+
+/** The exact boundaries also let a repair replace just the YAML, without reflowing Markdown. */
+export function frontmatterSource(text: string) {
+  const match = FRONTMATTER_RE.exec(text);
+  if (!match) return null;
+  const [matched, opening = '', header = '', closing = ''] = match;
+  return { opening, header, closing, body: text.slice(matched.length) };
+}
+
+export class FrontmatterError extends NoteParseError {
+  constructor(
+    message: string,
+    readonly hint: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+function syntaxHint(cause: unknown, header: string): string {
+  const line = cause instanceof YAMLParseError ? cause.linePos?.[0]?.line : undefined;
+  const lines = header.split('\n').length - 1;
+  const where = line ? `Check line ${Math.min(line, lines)} of the header. ` : '';
+  if (cause instanceof YAMLParseError) {
+    switch (cause.code) {
+      case 'DUPLICATE_KEY':
+        return `${where}Use each field name only once.`;
+      case 'BLOCK_AS_IMPLICIT_KEY':
+        return `${where}If the value includes a colon, put the whole value in quotes.`;
+      case 'MISSING_CHAR':
+        return `${where}Look for a missing closing quote or bracket.`;
+    }
+  }
+  return `${where}Look for uneven indentation, missing quotes or unmatched brackets.`;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -38,11 +73,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * unterminated one) is treated as all body — no header, no error.
  */
 export function splitFrontmatter(text: string): FrontmatterDoc {
-  const match = FRONTMATTER_RE.exec(text);
-  if (!match) return { data: {}, body: text };
+  const source = frontmatterSource(text);
+  if (!source) return { data: {}, body: text };
 
-  const [matched, yamlSource = ''] = match;
-  const body = text.slice(matched.length).replace(/^\r?\n+/, '');
+  const yamlSource = source.header;
+  const body = source.body.replace(/^\r?\n+/, '');
 
   // An empty header (`---\n---`) is legal and means "no keys".
   if (!yamlSource.trim()) return { data: {}, body };
@@ -51,11 +86,18 @@ export function splitFrontmatter(text: string): FrontmatterDoc {
   try {
     parsed = parseYaml(yamlSource);
   } catch (cause) {
-    throw new NoteParseError('note frontmatter is not valid YAML', { cause });
+    throw new FrontmatterError(
+      'note frontmatter is not valid YAML',
+      syntaxHint(cause, yamlSource),
+      { cause },
+    );
   }
   if (parsed === null || parsed === undefined) return { data: {}, body };
   if (!isRecord(parsed)) {
-    throw new NoteParseError('note frontmatter must be a mapping of keys to values');
+    throw new FrontmatterError(
+      'note frontmatter must be a mapping of keys to values',
+      'Give each field a name and a value, for example “title: Trip notes”.',
+    );
   }
   return { data: parsed, body };
 }

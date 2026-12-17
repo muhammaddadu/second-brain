@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTags, parseNote, serializeNote, setTags } from './envelope.js';
@@ -17,8 +17,10 @@ import {
   hashNote,
   moveNote,
   openVault,
+  readEditorNote,
   readNote,
   renameNote,
+  repairFrontmatter,
   restoreFromTrash,
   setNoteTitle,
   titleToFilenameBase,
@@ -54,6 +56,67 @@ describe('vault operations', () => {
     const note = await readNote(vault, 'Journal/2026-07-07.note.json');
     expect(note.meta.title).toBe('Monday');
     expect(getTags(note)).toEqual(['journal']);
+  });
+
+  it('repairs just the YAML and keeps a recoverable original, including BOM and CRLF', async () => {
+    const name = 'Damaged.md';
+    const path = join(fixture.root, name);
+    const body = '\r\n# Walk  \r\nNext line\r\n---\r\nNo trailing newline';
+    const before = `\uFEFF---\r\ntitle: Plans: autumn\r\ncustom: 17\r\n---  \r\n${body}`;
+    await writeFile(path, before);
+    await expect(readNote(vault, name)).rejects.toThrow('valid YAML');
+    const result = await readEditorNote(vault, name);
+    expect(result).toMatchObject({
+      recovery: { header: 'title: Plans: autumn\r\ncustom: 17\r\n', body },
+    });
+    expect(await readFile(path, 'utf8')).toBe(before);
+    const repair = await repairFrontmatter(
+      vault,
+      name,
+      'title: "Plans: autumn"\ncustom: 17',
+      result.hash,
+    );
+    expect(repair.status).toBe('saved');
+    expect(await readFile(path, 'utf8')).toBe(before.replace('Plans: autumn', '"Plans: autumn"'));
+    const current = await readEditorNote(vault, name);
+    expect(current).toMatchObject({ note: { meta: { title: 'Plans: autumn', custom: 17 } } });
+    expect(await repairFrontmatter(vault, name, 'title: overwrite', current.hash)).toEqual({
+      status: 'conflict',
+    });
+    const backup = `${BRAIN_DIR}/${TRASH_DIRNAME}/${FIXTURE_TIMESTAMP.replace(/[:.]/g, '-')}__${name}`;
+    await restoreFromTrash(vault, backup, 'Original.md');
+    expect(await readFile(join(fixture.root, 'Original.md'), 'utf8')).toBe(before);
+  });
+
+  it('refuses invalid, unsupported and stale header repairs', async () => {
+    const path = join(fixture.root, 'Broken.md');
+    const before = '---\n- item\n---\nOriginal';
+    await writeFile(path, before);
+    const result = await readEditorNote(vault, 'Broken.md');
+    expect(result).toHaveProperty('recovery');
+    for (const header of [
+      'title: [',
+      '- item',
+      '',
+      'version: 99',
+      'title: Valid\n---\nExtra body',
+    ]) {
+      expect(await repairFrontmatter(vault, 'Broken.md', header, result.hash)).toMatchObject({
+        status: 'invalid',
+      });
+      expect(await readFile(path, 'utf8')).toBe(before);
+    }
+    await writeFile(path, 'Edited by another app');
+    expect(await repairFrontmatter(vault, 'Broken.md', 'title: OK', result.hash)).toEqual({
+      status: 'conflict',
+    });
+    expect(await readFile(path, 'utf8')).toBe('Edited by another app');
+    await expect(
+      repairFrontmatter(vault, 'Other.note.json', 'title: New', result.hash),
+    ).rejects.toThrow(InvalidPathError);
+    await expect(
+      repairFrontmatter(vault, '../Other.md', 'title: New', result.hash),
+    ).rejects.toThrow(InvalidPathError);
   });
 
   it('creates a note with version/created/updated filled in', async () => {

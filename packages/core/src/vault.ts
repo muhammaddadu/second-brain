@@ -9,7 +9,8 @@ import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { atomicWriteFile } from './atomic.js';
 import { CURRENT_ENVELOPE_VERSION, type NoteEnvelope, type NoteMeta, setTags } from './envelope.js';
-import { InvalidPathError, NoteConflictError, NoteExistsError } from './errors.js';
+import { InvalidPathError, NoteConflictError, NoteExistsError, NoteParseError } from './errors.js';
+import { FrontmatterError, frontmatterSource, splitFrontmatter } from './frontmatter.js';
 import { type NoteFormat, type NoteText, noteFormatForPath } from './note-format.js';
 import {
   BRAIN_DIR,
@@ -132,6 +133,90 @@ export async function readNote(vault: Vault, relPath: string): Promise<NoteEnvel
   return format.parse(await readFile(abs, 'utf8'));
 }
 
+function contentHash(bytes: Buffer) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export type EditorNote =
+  | { note: NoteEnvelope; hash: string }
+  | { recovery: { header: string; body: string; hint: string }; hash: string; root: string };
+
+/** Hash the same snapshot we parse. Only broken Markdown headers get a read-only recovery view. */
+export async function readEditorNote(vault: Vault, path: string): Promise<EditorNote> {
+  const { abs, format } = resolveNote(vault, path);
+  const bytes = await readFile(abs);
+  const text = bytes.toString('utf8');
+  const hash = contentHash(bytes);
+  try {
+    return { note: await format.parse(text), hash };
+  } catch (error) {
+    if (format.id !== 'markdown' || !(error instanceof FrontmatterError)) throw error;
+    const source = frontmatterSource(text);
+    if (!source) throw error;
+    const { header, body } = source;
+    return { recovery: { header, body, hint: error.hint }, hash, root: vault.root };
+  }
+}
+
+export type RepairResult =
+  { status: 'saved' } | { status: 'conflict' } | { status: 'invalid'; hint: string };
+
+/** Accept only a header from the editor. The Markdown body always comes from the original file. */
+export async function repairFrontmatter(
+  vault: Vault,
+  path: string,
+  header: string,
+  baseHash: string,
+): Promise<RepairResult> {
+  const { abs, format } = resolveNote(vault, path);
+  if (format.id !== 'markdown') throw new InvalidPathError('Expected a Markdown note.');
+  const bytes = await readFile(abs);
+  if (contentHash(bytes) !== baseHash) return { status: 'conflict' };
+  const text = bytes.toString('utf8');
+  const source = frontmatterSource(text);
+  if (!source || !Buffer.from(text).equals(bytes)) {
+    return { status: 'invalid', hint: 'This file needs to be repaired in a text editor.' };
+  }
+  // A stale or forged request must never replace a valid header.
+  try {
+    splitFrontmatter(text);
+    return { status: 'conflict' };
+  } catch (error) {
+    if (!(error instanceof FrontmatterError)) throw error;
+  }
+  if (!header.trim() || /^---[ \t]*$/m.test(header)) {
+    return {
+      status: 'invalid',
+      hint: 'Enter the fields between the two --- lines. Leave the lines themselves out.',
+    };
+  }
+  const newline = source.opening.endsWith('\r\n') ? '\r\n' : '\n';
+  const yaml = header.replace(/\r?\n$/, '').replace(/\r?\n/g, newline);
+  const repaired = source.opening + yaml + newline + source.closing + source.body;
+  try {
+    const { parseMarkdownHead } = await import('./markdown-note.js');
+    parseMarkdownHead(repaired);
+  } catch (error) {
+    if (error instanceof FrontmatterError) return { status: 'invalid', hint: error.hint };
+    if (error instanceof NoteParseError)
+      return {
+        status: 'invalid',
+        hint: 'Check the version field. This version of Second Brain can’t read it.',
+      };
+    throw error;
+  }
+  await atomicWriteFile(join(vault.root, trashRelFor(vault, path)), text, 'create');
+  try {
+    await atomicWriteFile(abs, repaired, async () => {
+      if ((await hashNote(vault, path)) !== baseHash) throw new NoteConflictError('Note changed.');
+    });
+  } catch (error) {
+    if (error instanceof NoteConflictError) return { status: 'conflict' };
+    throw error;
+  }
+  return { status: 'saved' };
+}
+
 /**
  * Read a note's metadata and plain text **without** building its block document — the cheap read for
  * derived views that scan the whole vault (index, link graph). Use {@link readNote} when you need the
@@ -234,9 +319,7 @@ export async function updateNoteTitle(
 /** Content hash of a note file's bytes — the baseline for the conflict guard (ADR 0002). */
 export async function hashNote(vault: Vault, relPath: string): Promise<string> {
   const abs = resolveNotePath(vault, relPath);
-  return createHash('sha256')
-    .update(await readFile(abs))
-    .digest('hex');
+  return contentHash(await readFile(abs));
 }
 
 /**
