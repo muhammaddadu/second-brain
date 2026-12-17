@@ -53,6 +53,27 @@ it('checks at launch and every six hours even without a window, stopping on quit
   expect(u.message).not.toHaveBeenCalled();
 });
 
+it('picks up a new release on the next scheduled check without restarting or prompting', async () => {
+  const u = await setup();
+  u.initAutoUpdate('darwin');
+  await vi.advanceTimersByTimeAsync(interval - 1);
+  expect(u.feed.checkForUpdates).toHaveBeenCalledOnce();
+  expect(u.getUpdateStatus()).toEqual({ state: 'idle' });
+
+  u.feed.checkForUpdates.mockImplementationOnce(async () => {
+    u.feed.emit('update-available', version);
+    u.feed.emit('update-downloaded', version);
+    u.native.emit('update-downloaded');
+    return {};
+  });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(u.getUpdateStatus()).toEqual({ state: 'ready', ...version });
+  await vi.advanceTimersByTimeAsync(interval);
+  expect(u.feed.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(u.feed.quitAndInstall).not.toHaveBeenCalled();
+  expect(u.message).not.toHaveBeenCalled();
+});
+
 it('does not start an updater or a timer in development', async () => {
   const u = await setup(false);
   u.initAutoUpdate();

@@ -208,3 +208,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The installed app offered a restart before macOS finished staging the update. A first-run Markdown notice also covered the restart button.
 **Why:** The downloader announces the ZIP before the native updater has finished its authorisation step. Both notices occupied the bottom right corner.
 **Fix / Correct approach:** Wait for Electron’s native update-downloaded event on macOS. Keep the restart action clear of other notices and check its click target in Electron. Verify the version in Applications after an upgrade.
+
+## Keep the updater test clock inside the build output (2026-12-17)
+
+**What went wrong:** The first timer test package failed when electron-builder tried to include a clock wrapper from a temporary directory outside the app.
+**Why:** The packager protects the archive from external files in unsafe locations.
+**Fix / Correct approach:** Stage the test entry point in the ignored desktop build output, use a separate bundle ID and local feed, then rebuild the normal output before packaging a release.

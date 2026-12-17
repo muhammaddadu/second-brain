@@ -121,6 +121,8 @@ The release workflow runs `electron-builder --publish always` to upload the inst
 
 To test a Mac update, use a signed older build in a separate folder and a scratch vault. Launch it normally and wait for the update without using **Check for Updates**. Press **Restart to update** and verify that the app reopens on its own from the same path with the new version and a valid signature. For a full download test, use a clean updater cache. A cached ZIP can let a differential update finish with zero bytes transferred. Test installing on normal quit separately.
 
+To verify discovery while the app stays open, use a separate app ID, updater cache, scratch vault and local feed with two signed builds. Start with only the current version available. After the first check finishes, expose the newer manifest on that feed. Confirm that the next scheduled check downloads the new build and shows **Restart to update** in the same process. For a quicker test, shorten the six-hour interval in the test harness only. Capture the feed requests and process ID before and after discovery.
+
 ## Marketing site (GitHub Pages)
 
 The product website (`apps/web`) deploys to [https://muhammaddadu.github.io/second-brain/](https://muhammaddadu.github.io/second-brain/) via [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml). Setup and local production builds are documented in [`apps/web/README.md`](../../apps/web/README.md). Product markdown docs stay in `docs/` — Pages is **not** sourced from that folder.
