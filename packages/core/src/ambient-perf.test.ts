@@ -6,7 +6,7 @@
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   isRecallSyncDue,
@@ -159,10 +159,7 @@ describe('startup cost of the core barrel', () => {
     // invocation — `brain` for a plain read, `brain-mcp` starting up, and prompt-time recall, where it
     // dominated everything else. markdown.ts must reach it via `await import(...)`, never a static
     // import. Checked statically because a timing assertion here would be flaky on CI.
-    const source = await readFile(
-      join(dirname(new URL(import.meta.url).pathname), 'markdown.ts'),
-      'utf8',
-    );
+    const source = await readFile(join(import.meta.dirname, 'markdown.ts'), 'utf8');
     const staticValueImport = /^\s*import\s+\{[^}]*\}\s*from\s*['"]@blocknote\/server-util['"]/m;
     expect(source).not.toMatch(staticValueImport);
     // A type-only import is erased at runtime, so it is allowed — and a dynamic one must be present.

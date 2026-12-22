@@ -27,19 +27,17 @@ import {
   openSearchIndex,
   parseEdgeKinds,
   readDrawing,
-  readNote,
+  readNoteSnapshot,
   readNoteText,
   readRules,
   rebuildIndex,
   recallRelated,
   searchProvider,
   searchVault,
-  setNoteTitle,
   syncIndex,
   type TreeNode,
   trashNote,
-  updateNoteBlocks,
-  updateNoteTags,
+  updateNoteGuarded,
   type Vault,
 } from '@brain/core';
 import { boolFlag, listFlag, type ParsedArgs, parseArgs, stringFlag } from './args.js';
@@ -63,9 +61,9 @@ Commands:
   recall <path> [--hops N] [--kinds link,tag,semantic,both] [--limit N]
                               Related notes via the knowledge graph (multi-hop)
   create <path> [--title T] [--tags a,b] [--content "markdown"]
-  update <path> [--title T] [--tags a,b] [--content "markdown"]
+  update <path> --base-hash HASH (from read --json) [--title T] [--tags a,b] [--content "markdown"]
   move <from> <to>            Move a note
-  tag <path> [--set a,b | --add x | --remove y]
+  tag <path> [--set a,b --base-hash HASH | --add x | --remove y]
   trash <path>                Delete a note to trash (recoverable)
   convert <path> --to markdown|json
   convert --all --to markdown|json
@@ -100,9 +98,9 @@ async function cmdRead(vault: Vault, args: ParsedArgs, io: Io): Promise<number> 
     );
     return 0;
   }
-  const note = await readNote(vault, path);
+  const { note, hash } = await readNoteSnapshot(vault, path);
   if (boolFlag(args, 'json')) {
-    io.out(JSON.stringify(note, null, 2));
+    io.out(JSON.stringify({ ...note, baseHash: hash }, null, 2));
   } else {
     io.out(`# ${noteTitle(path, note.meta.title)}\n\n${blocksToText(note.blocks)}`);
   }
@@ -238,12 +236,23 @@ async function cmdUpdate(vault: Vault, args: ParsedArgs, io: Io): Promise<number
   if (title === undefined && tags === undefined && content === undefined) {
     return fail(io, 'update: nothing to change (pass --title, --tags, and/or --content)');
   }
-  // Same behaviour as the app: a title change also renames the file to match (core owns the policy).
-  const current = title !== undefined ? (await setNoteTitle(vault, path, title)).path : path;
-  if (tags !== undefined) await updateNoteTags(vault, current, tags);
-  if (content !== undefined)
-    await updateNoteBlocks(vault, current, await markdownToBlocks(content));
-  io.out(`Updated ${current}`);
+  const hash = stringFlag(args, 'base-hash');
+  if (!hash)
+    return fail(
+      io,
+      'update requires --base-hash from brain read <path> --json. Read and merge before updating.',
+    );
+  const result = await updateNoteGuarded(
+    vault,
+    path,
+    {
+      ...(title !== undefined ? { title } : {}),
+      ...(tags ? { tags } : {}),
+      ...(content !== undefined ? { blocks: await markdownToBlocks(content) } : {}),
+    },
+    hash,
+  );
+  io.out(`Updated ${result.path}`);
   return 0;
 }
 
@@ -262,15 +271,19 @@ async function cmdTag(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
   const set = listFlag(args, 'set');
   const add = listFlag(args, 'add');
   const remove = listFlag(args, 'remove');
+  const { note, hash } = await readNoteSnapshot(vault, path);
+  const expected = stringFlag(args, 'base-hash');
+  if (set && !expected)
+    return fail(io, 'tag --set requires --base-hash from brain read <path> --json.');
   let next: string[];
   if (set) {
     next = set;
   } else {
-    const current = getTags(await readNote(vault, path));
+    const current = getTags(note);
     const removeSet = new Set(remove ?? []);
     next = [...new Set([...current, ...(add ?? [])])].filter((t) => !removeSet.has(t));
   }
-  const saved = await updateNoteTags(vault, path, next);
+  const { note: saved } = await updateNoteGuarded(vault, path, { tags: next }, expected ?? hash);
   const tags = getTags(saved);
   if (boolFlag(args, 'json')) io.out(JSON.stringify({ path, tags }, null, 2));
   else io.out(`Tags: ${tags.join(', ') || '(none)'}`);

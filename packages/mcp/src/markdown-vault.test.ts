@@ -21,6 +21,10 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<s
   return first?.text ?? '';
 }
 
+async function revision(path: string) {
+  return (await call('read_note', { path })).match(/^baseHash: (\w+)/)?.[1];
+}
+
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'brain-mcp-md-'));
   await initVault(root, { defaultFormat: 'markdown' });
@@ -66,7 +70,11 @@ it('reads a Markdown note back as Markdown', async () => {
 });
 
 it('updates a Markdown note, preserving its metadata', async () => {
-  await call('update_note', { path: 'Journal/2026-07-28.md', content: 'Rewritten body.' });
+  await call('update_note', {
+    baseHash: await revision('Journal/2026-07-28.md'),
+    path: 'Journal/2026-07-28.md',
+    content: 'Rewritten body.',
+  });
   const raw = await readFile(join(root, 'Journal/2026-07-28.md'), 'utf8');
   expect(raw).toContain('title: Daily summary');
   expect(raw).toContain('Rewritten body.');

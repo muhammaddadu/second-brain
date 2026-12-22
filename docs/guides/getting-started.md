@@ -55,6 +55,12 @@ If you already run Ollama or LM Studio, select it and use **Scan this machine**.
 
 On eligible Macs with [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels) ready, you can summarise up to three search excerpts on demand. The helper uses the on-device model without tools. Check its answer against the linked notes. No summary is saved. Search still works if the model is unavailable.
 
+## Reopen Second Brain from the Mac menu bar
+
+Close the last window to move Second Brain from the Dock to the swallow in the menu bar. Click the swallow and choose **Open Second Brain** to reopen your vault and bring back the Dock icon. Minimising the window keeps it in the Dock.
+
+If you quit the editor with background indexing enabled and a supported model downloaded, the swallow stays available while the helper runs. Choose **Quit Second Brain** from the swallow menu to stop the helper for this session. Your indexing preference stays the same.
+
 ## Keep search up to date after quitting
 
 In **Settings → Semantic search**, choose a built-in model, download it and turn on **Keep search up to date after quitting**. This is optional. Pausing indexing before closing skips this session. Reopen the app to stop the helper and turn the option off to prevent another session. There is no login item.

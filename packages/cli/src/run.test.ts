@@ -56,6 +56,8 @@ describe('brain CLI (in-process)', () => {
     const updated = await brain(
       'update',
       'Notes/Ocean.note.json',
+      '--base-hash',
+      JSON.parse((await brain('read', 'Notes/Ocean.note.json', '--json')).out.join('')).baseHash,
       '--content',
       'Rewritten: mountains and peaks.',
     );
@@ -67,6 +69,30 @@ describe('brain CLI (in-process)', () => {
     const note = await readNote(openVault(root), 'Notes/Ocean.note.json');
     expect(JSON.stringify(note.blocks)).not.toContain('deep blue sea');
     expect(note.meta.title).toBe('Ocean'); // metadata preserved across a content update
+  });
+
+  it('refuses missing and stale revisions before changing any fields or moving bytes', async () => {
+    const path = 'Test.md';
+    await brain('create', path, '--content', 'before');
+    const { baseHash } = JSON.parse((await brain('read', path, '--json')).out.join(''));
+    expect((await brain('update', path, '--title', 'Missing')).code).toBe(1);
+    await writeFile(join(root, path), 'owner');
+    const edit = await brain(
+      'update',
+      path,
+      '--base-hash',
+      baseHash,
+      '--title',
+      'Renamed',
+      '--tags',
+      'stale',
+      '--content',
+      'changed',
+    );
+    expect(edit.err.join('')).toMatch(/changed on disk/);
+    expect((await brain('tag', path, '--set', 'stale', '--base-hash', baseHash)).code).toBe(1);
+    expect((await brain('move', path, 'Test.note.json')).code).toBe(1);
+    expect(await readFile(join(root, path), 'utf8')).toBe('owner');
   });
 
   it('recall walks shared-tag neighbours as JSON', async () => {

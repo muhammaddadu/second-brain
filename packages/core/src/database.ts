@@ -12,7 +12,7 @@ import { atomicWriteFile } from './atomic.js';
 import { InvalidPathError } from './errors.js';
 import { DATABASE_FILE, noteTitle } from './paths.js';
 import { listTree, type TreeNode } from './tree.js';
-import { readNote, type Vault, writeNote } from './vault.js';
+import { readNote, readNoteSnapshot, type Vault, writeNote } from './vault.js';
 
 /** Property types v1 (PRD §3.8). Relations/rollups are deferred (E8 notes). */
 export const PROPERTY_TYPES = [
@@ -204,11 +204,11 @@ export async function setRowProperty(
   const def = schema.properties.find((p) => p.id === propertyId);
   if (!def) throw new InvalidPathError(`no such property: ${propertyId}`);
   const normalized = validateValue(def, value);
-  const note = await readNote(vault, notePath);
+  const { note, hash } = await readNoteSnapshot(vault, notePath);
   const properties = { ...(note.meta.properties ?? {}) };
   if (normalized === null) delete properties[propertyId];
   else properties[propertyId] = normalized;
-  await writeNote(vault, notePath, { ...note, meta: { ...note.meta, properties } });
+  await writeNote(vault, notePath, { ...note, meta: { ...note.meta, properties } }, hash);
 }
 
 /** List a database's rows (its folder's notes, non-recursive) with title + property values. */

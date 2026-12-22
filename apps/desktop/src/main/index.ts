@@ -51,13 +51,12 @@ import {
   scanLocalProviders,
   setDefaultNoteFormat,
   setFolderOrder,
-  setNoteTitle,
   setRowProperty,
   syncAgentGuide,
   trashFolder,
   trashNote,
   updateNoteBlocksGuarded,
-  updateNoteTags,
+  updateNoteGuarded,
   type Vault,
   type VaultWatcher,
   watchVault,
@@ -83,7 +82,8 @@ import { APP_SCHEME } from '../shared/route';
 import { configureContext, connections } from './agent-context';
 import { agentSkillStatus, installAgentSkill, removeAgentSkill } from './agent-skill';
 import { appleStatus, summarise } from './apple-summary';
-import { startBackground, stopBackground } from './background';
+import { nativeDirectory, startBackground, stopBackground } from './background';
+import { showBackgroundMenu } from './background-menu';
 import { addCliToPath, cliStatus, installCli, removeCli } from './cli-install';
 import {
   readConfig,
@@ -336,16 +336,17 @@ function registerHandlers(): void {
   );
   ipcMain.handle(
     IPC.setTags,
-    async (_event, path: string, tags: string[]): Promise<SetTagsResult> => {
-      const vault = requireVault();
-      const note = await updateNoteTags(vault, path, tags);
-      return { tags: note.meta.tags ?? [], hash: await hashNote(vault, path) };
+    async (_event, path: string, tags: string[], baseHash: string): Promise<SetTagsResult> => {
+      const { note, hash } = await updateNoteGuarded(requireVault(), path, { tags }, baseHash);
+      return { tags: note.meta.tags ?? [], hash };
     },
   );
   ipcMain.handle(
     IPC.setTitle,
-    (_event, path: string, title: string): Promise<SetTitleResult> =>
-      setNoteTitle(requireVault(), path, title),
+    async (_event, path: string, title: string, baseHash: string): Promise<SetTitleResult> => {
+      const saved = await updateNoteGuarded(requireVault(), path, { title }, baseHash);
+      return { path: saved.path, hash: saved.hash, title: title.trim() };
+    },
   );
   ipcMain.handle(IPC.newDrawing, (_event, folder: string) => createDrawing(requireVault(), folder));
   ipcMain.handle(IPC.readDrawing, (_event, path: string) => readDrawing(requireVault(), path));
@@ -687,6 +688,7 @@ function navigateTo(routeUrl: string): void {
   const windows = BrowserWindow.getAllWindows();
   if (windows.length === 0) {
     pendingRoute = routeUrl;
+    if (closeMenu) createWindow();
     return;
   }
   for (const win of windows) win.webContents.send(IPC.navigate, routeUrl);
@@ -711,7 +713,31 @@ function devIcon(): Electron.NativeImage | null {
   return img.isEmpty() ? null : img;
 }
 
+let closeMenu: (() => void) | undefined;
+
+function leaveMenuBar() {
+  if (!closeMenu) return;
+  closeMenu();
+  closeMenu = undefined;
+  app.setActivationPolicy('regular');
+}
+
+function enterMenuBar() {
+  if (closeMenu) return;
+  closeMenu = showBackgroundMenu(nativeDirectory(), {
+    ready: () => app.setActivationPolicy('accessory'),
+    open: createWindow,
+    quit() {
+      stopBackground();
+      app.quit();
+    },
+    // Keep the editor reachable in the Dock if the accessory cannot start.
+    unavailable: leaveMenuBar,
+  });
+}
+
 function createWindow(): void {
+  leaveMenuBar();
   stopBackground();
   const icon = devIcon();
   const window = new BrowserWindow({
@@ -773,6 +799,10 @@ function leaveEditor() {
 
 app.on('window-all-closed', () => {
   leaveEditor();
-  if (process.platform !== 'darwin') app.quit();
+  if (isMac) enterMenuBar();
+  else app.quit();
 });
-app.on('will-quit', leaveEditor);
+app.on('will-quit', () => {
+  closeMenu?.();
+  leaveEditor();
+});

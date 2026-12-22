@@ -137,13 +137,14 @@ export function NoteEditor({
       return;
     }
     try {
-      const result = await window.vault.setTitle(path, next);
+      const result = await window.vault.setTitle(path, next, hashRef.current);
       // The title write (and any rename) changed the file's bytes — record the new hash as our own
       // so the watcher event doesn't read as an external conflict. Editor stays mounted.
-      rememberOwnWrite((await window.vault.readNote(result.path)).hash);
+      rememberOwnWrite(result.hash);
       if (result.path !== path) onRenamed(result.path);
     } catch (error) {
       console.error(error);
+      setConflict(true);
       setTitleValue(initialTitle);
     }
   }
@@ -219,7 +220,13 @@ export function NoteEditor({
         className="text-ink placeholder:text-faint w-full border-none bg-transparent font-serif text-3xl font-semibold outline-none"
       />
       <div className="mt-1 flex items-center gap-2">
-        <TagEditor path={path} initial={initialTags} onSaved={(hash) => rememberOwnWrite(hash)} />
+        <TagEditor
+          getHash={() => hashRef.current}
+          onConflict={() => setConflict(true)}
+          path={path}
+          initial={initialTags}
+          onSaved={(hash) => rememberOwnWrite(hash)}
+        />
         {/* Which on-disk format this note is (ADR 0013) — per file, so it's a property of the note. */}
         <span
           className="text-faint shrink-0 text-xs"

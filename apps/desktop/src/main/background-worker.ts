@@ -1,7 +1,8 @@
 /** Runs under the bundled Node runtime after the editor closes. No renderer, credentials or downloads. */
-import { fork } from 'node:child_process';
-import { readFileSync, watch } from 'node:fs';
+import { fork, spawn } from 'node:child_process';
+import { readFileSync, unlinkSync, watch } from 'node:fs';
 import { constants, setPriority } from 'node:os';
+import { dirname } from 'node:path';
 import {
   createEmbeddingAdapter,
   embedPending,
@@ -15,10 +16,11 @@ import {
   syncIndex,
   watchVault,
 } from '@brain/core';
+import { showBackgroundMenu } from './background-menu';
 import { monitorPower } from './background-power';
 import { backgroundQueue } from './background-queue';
 
-const [lease, id, root, cacheDir, model, sensor] = process.argv.slice(2);
+const [lease, id, root, cacheDir, model, sensor, editor, ...args] = process.argv.slice(2);
 if (!lease || !id || !root || !cacheDir || !model || !sensor) process.exit(1);
 
 function current() {
@@ -84,6 +86,30 @@ if (process.send) {
   session.on('error', stop);
   if (!current()) stop();
   process.once('SIGTERM', stop);
+  if (process.platform === 'darwin' && editor) {
+    // While a windowless editor is still running it owns the menu. After normal
+    // quit the detached watcher takes over, without keeping Electron UI alive.
+    process.stdin.once('end', () => {
+      if (!current()) return stop();
+      showBackgroundMenu(dirname(sensor), {
+        ready() {},
+        open() {
+          if (!current()) return stop();
+          const env = { ...process.env };
+          delete env.ELECTRON_RUN_AS_NODE;
+          const child = spawn(editor, args, { env, detached: true, stdio: 'ignore' });
+          child.once('error', (error) => console.error('Could not open editor', error));
+          child.unref();
+        },
+        quit() {
+          if (current()) unlinkSync(lease);
+          stop();
+        },
+        unavailable: stop,
+      });
+    });
+    process.stdin.resume();
+  }
   const watcher = watchVault(vault, ({ path }) => {
     if (isNoteFile(path) || isDrawing(path)) queue.changed(path);
   });

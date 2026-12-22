@@ -112,6 +112,7 @@ export {
   exportNoteToMarkdown,
   exportVaultToMarkdown,
   importMarkdownAsNote,
+  snapshotToMarkdown,
 } from './import-export.js';
 export { IMPORTABLE_EXTENSIONS, type ImportResult, importFileAsNote } from './import-file.js';
 export {
@@ -232,6 +233,7 @@ export {
   type RepairResult,
   readEditorNote,
   readNote,
+  readNoteSnapshot,
   readNoteText,
   readRules,
   renameFolder,
@@ -245,6 +247,7 @@ export {
   trashNote,
   updateNoteBlocks,
   updateNoteBlocksGuarded,
+  updateNoteGuarded,
   updateNoteTags,
   updateNoteTitle,
   type Vault,

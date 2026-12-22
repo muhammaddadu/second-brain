@@ -46,6 +46,10 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<s
   return first?.text ?? '';
 }
 
+async function revision(path: string) {
+  return (await call('read_note', { path })).match(/^baseHash: (\w+)/)?.[1];
+}
+
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'brain-mcp-'));
   await initVault(root);
@@ -136,6 +140,7 @@ it('runs the canonical flow: rules → search → update existing → create per
 
   // 3. It updates that existing note…
   await call('update_note', {
+    baseHash: await revision('Projects/alpha/index.note.json'),
     path: 'Projects/alpha/index.note.json',
     content: '# Alpha\n\nKickoff done. Shipped the first milestone today.',
   });
@@ -159,41 +164,43 @@ it('runs the canonical flow: rules → search → update existing → create per
   expect(JSON.parse(raw).version).toBe(1);
 });
 
-/**
- * E13's accepted risk, pinned. Ambient capture files notes through this surface, so the safety net for
- * an unattended write is whatever `update_note` actually provides — which is **not** the E3 conflict
- * guard: that is `updateNoteBlocksGuarded`, wired only to the desktop editor's IPC, and an agent has
- * no `baseHash` to offer it. These tests document the real behaviour so it cannot change silently, and
- * so the ADR's safety claim is measured against something executable.
- */
 describe('what protects an unattended capture write (E13 / ADR 0014)', () => {
-  it('does NOT detect a concurrent external edit — the capture wins, last-writer-wins per note', async () => {
+  it('rejects missing and stale revisions before renaming or replacing an owner edit', async () => {
     const vault = openVault(root);
-    await importMarkdownAsNote(vault, 'Risk/note.note.json', 'original body', { title: 'Risk' });
-
-    // The owner edits the note out of band while an agent is mid-capture — the CLI, a text editor,
-    // or a git pull all land here the same way.
-    await updateNoteBlocks(
-      vault,
-      'Risk/note.note.json',
-      await markdownToBlocks('the owner just wrote this'),
+    const path = 'Risk/note.note.json';
+    await importMarkdownAsNote(vault, path, 'original body', { title: 'Risk' });
+    const baseHash = await revision(path);
+    await expect(call('update_note', { path, content: 'blind' })).rejects.toThrow(/baseHash/);
+    await updateNoteBlocks(vault, path, await markdownToBlocks('owner change'));
+    await expect(
+      call('update_note', { path, baseHash, title: 'Changed', tags: ['bad'], content: 'stale' }),
+    ).rejects.toThrow(/changed on disk/);
+    expect(await call('read_note', { path })).toContain('owner change');
+    expect((await readNote(vault, path)).meta.title).toBe('Risk');
+    await expect(call('move_note', { from: path, to: 'Risk/note.md' })).rejects.toThrow(
+      /extension/,
     );
-    expect(await call('read_note', { path: 'Risk/note.note.json' })).toContain(
-      'the owner just wrote this',
+    await call('update_note', {
+      path,
+      baseHash: await revision(path),
+      title: 'Merged',
+      tags: ['good'],
+      content: 'owner change and addition',
+    });
+    expect(await call('read_note', { path: 'Risk/Merged.note.json' })).toContain(
+      'owner change and addition',
     );
-
-    // A capture pass updating the same note succeeds and replaces it. No conflict is raised.
-    await call('update_note', { path: 'Risk/note.note.json', content: 'what the agent captured' });
-    const after = await call('read_note', { path: 'Risk/note.note.json' });
-    expect(after).toContain('what the agent captured');
-    expect(after).not.toContain('the owner just wrote this');
   });
 
   it('leaves a complete, parseable file behind — writes are atomic, never torn', async () => {
     // This is the guarantee that *does* hold (ADR 0002): a concurrent read never sees half a note.
     const vault = openVault(root);
     await importMarkdownAsNote(vault, 'Risk/atomic.note.json', 'before', { title: 'Atomic' });
-    await call('update_note', { path: 'Risk/atomic.note.json', content: 'after' });
+    await call('update_note', {
+      baseHash: await revision('Risk/atomic.note.json'),
+      path: 'Risk/atomic.note.json',
+      content: 'after',
+    });
     const raw = await readFile(join(root, 'Risk/atomic.note.json'), 'utf8');
     expect(() => JSON.parse(raw)).not.toThrow();
     expect(JSON.parse(raw).version).toBe(1);

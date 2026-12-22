@@ -214,3 +214,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The first timer test package failed when electron-builder tried to include a clock wrapper from a temporary directory outside the app.
 **Why:** The packager protects the archive from external files in unsafe locations.
 **Fix / Correct approach:** Stage the test entry point in the ignored desktop build output, use a separate bundle ID and local feed, then rebuild the normal output before packaging a release.
+
+## Run hook tests in a checkout with spaces (2026-12-22)
+
+**What went wrong:** Three import and performance tests failed to find their source files under a checkout containing a space.
+**Why:** Reading a file URL’s pathname directly left the space encoded as `%20`.
+**Fix / Correct approach:** Resolve sibling sources from `import.meta.dirname` and run the suite from the actual checkout. Use `fileURLToPath` when converting a file URL.

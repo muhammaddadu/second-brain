@@ -154,3 +154,40 @@ test('a stalled provider does not hold up file changes or keyword search, and re
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('macOS moves the closed editor out of the Dock and reopens the same vault', async () => {
+  test.skip(process.platform !== 'darwin');
+  const dir = await mkdtemp(join(tmpdir(), 'brain-menu-'));
+  const root = join(dir, 'vault');
+  await mkdir(root);
+  await writeFile(join(root, 'check.md'), 'menubarreopen');
+  const app = await electron.launch({
+    args: [mainEntry, `--user-data-dir=${join(dir, 'profile')}`],
+    env: { ...process.env, BRAIN_VAULT: root },
+  });
+  try {
+    const dockVisible = () => app.evaluate(({ app }) => app.dock?.isVisible());
+    let page = await app.firstWindow();
+    for (let i = 0; i < 2; i++) {
+      await expect(page.getByTestId('vault-name')).toBeVisible();
+      await expect.poll(dockVisible).toBe(true);
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+      await expect.poll(dockVisible).toBe(false);
+      const reopened = app.waitForEvent('window');
+      await app.evaluate(({ app }) => app.emit('activate'));
+      page = await reopened;
+      await expect(page.getByTestId('vault-name')).toBeVisible();
+      await expect.poll(dockVisible).toBe(true);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            async () => (await window.vault.keywordSearch('menubarreopen')).hits[0]?.path,
+          ),
+        )
+        .toBe('check.md');
+    }
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

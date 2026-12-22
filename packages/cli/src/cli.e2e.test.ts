@@ -3,7 +3,7 @@
  * temp vault — create → search finds it → update → read reflects the update. Run via `test:e2e`,
  * which builds `dist/` first; excluded from the default `test` run.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +39,34 @@ it('drives the built binary: create → search → update → read', () => {
     ),
   ).toContain('Created');
   expect(brain('search', 'vault')).toContain('Journal/Log.note.json');
-  brain('update', 'Journal/Log.note.json', '--content', 'now with mountains and peaks');
+  const { baseHash } = JSON.parse(brain('read', 'Journal/Log.note.json', '--json'));
+  brain(
+    'update',
+    'Journal/Log.note.json',
+    '--base-hash',
+    baseHash,
+    '--content',
+    'now with mountains and peaks',
+  );
   expect(brain('read', 'Journal/Log.note.json')).toContain('mountains and peaks');
+});
+
+it('rejects one of two concurrent CLI processes with the same base hash', async () => {
+  const path = 'Race.note.json';
+  brain('create', path);
+  const { baseHash } = JSON.parse(brain('read', path, '--json'));
+  const results = await Promise.all(
+    ['first', 'second'].map(
+      (tag) =>
+        new Promise<string>((resolve) => {
+          execFile(
+            process.execPath,
+            [binPath, 'update', path, '--base-hash', baseHash, '--tags', tag, '--vault', root],
+            (error, stdout, stderr) => resolve(error ? stderr : stdout),
+          );
+        }),
+    ),
+  );
+  expect(results.filter((r) => r.includes('Updated'))).toHaveLength(1);
+  expect(results.filter((r) => r.includes('changed on disk'))).toHaveLength(1);
 });

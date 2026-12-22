@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   type AmbientDeps,
@@ -161,7 +161,7 @@ describe('decideHookOutcome — capture at stop', () => {
  * walking the real import graph, so the guarantee cannot rot behind a convenience import.
  */
 describe('load cost guard', () => {
-  const SRC = dirname(new URL(import.meta.url).pathname);
+  const SRC = import.meta.dirname;
   /**
    * Modules whose presence in the closure means the hook path got expensive. Local modules appear as
    * their resolved `.ts` filename, not as the `./x.js` specifier — writing them the specifier way

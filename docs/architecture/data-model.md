@@ -53,6 +53,10 @@ The presence of `.brain/vault.json` is what makes a folder a *vault* (`core.isVa
 - The marker is read-write from E12 on (`readVaultMarker` / `setDefaultNoteFormat`); it was write-once before.
 - **Opening an unmarked folder** infers the default: contains `.md` files and no `.note.json` → `"markdown"`, otherwise `"json"`. This is what makes "open my existing Markdown folder" work with no import step.
 
+### Local write coordination
+
+Core uses `.brain/writes.db` only for a short SQLite write lock. It contains no notes, schema or revision history. The current revision is calculated from the exact note bytes. An update must keep its format. Conversion is a separate operation.
+
 ### Manual order
 
 A folder's children are shown folders-first, then alphabetical — **unless** the folder holds an `.order.json` sidecar, in which case listed children come first in that order and the rest fall back to the default sort. The file is a JSON array of on-disk entry names (a folder's directory name, a note's full filename *including* whichever note extension it has), e.g. `["Ideas", "b.note.json", "a.md"]`. Converting a note's format changes its filename, so a stale order entry is simply ignored — the sidecar is advisory (below). It is written by `core.setFolderOrder` (atomic write) when the user drags to reorder, and read by `core.listTree`.

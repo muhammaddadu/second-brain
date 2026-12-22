@@ -28,6 +28,7 @@ import {
   TRASH_DIRNAME,
 } from './paths.js';
 import { listTree } from './tree.js';
+import { withVaultWriteLock } from './write-lock.js';
 
 /** A clock returning an ISO-8601 timestamp; injected for deterministic tests. */
 export type Clock = () => string;
@@ -133,6 +134,15 @@ export async function readNote(vault: Vault, relPath: string): Promise<NoteEnvel
   return format.parse(await readFile(abs, 'utf8'));
 }
 
+/** The read token always describes the same bytes as the returned document. */
+export async function readNoteSnapshot(vault: Vault, path: string, expected?: string) {
+  const { abs, format } = resolveNote(vault, path);
+  const bytes = await readFile(abs);
+  const hash = contentHash(bytes);
+  if (expected !== undefined) assertVersion(path, hash, expected);
+  return { note: await format.parse(bytes.toString('utf8')), hash };
+}
+
 function contentHash(bytes: Buffer) {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -207,9 +217,9 @@ export async function repairFrontmatter(
   }
   await atomicWriteFile(join(vault.root, trashRelFor(vault, path)), text, 'create');
   try {
-    await atomicWriteFile(abs, repaired, async () => {
-      if ((await hashNote(vault, path)) !== baseHash) throw new NoteConflictError('Note changed.');
-    });
+    await withVaultWriteLock(vault.root, () =>
+      atomicWriteFile(abs, repaired, () => checkVersion(vault, path, baseHash)),
+    );
   } catch (error) {
     if (error instanceof NoteConflictError) return { status: 'conflict' };
     throw error;
@@ -259,85 +269,112 @@ export async function createNote(
     meta,
     blocks: input.blocks ?? [],
   };
-  await atomicWriteFile(abs, await format.serialize(note));
+  const data = await format.serialize(note);
+  try {
+    await atomicWriteFile(abs, data, 'create');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new NoteExistsError(`note already exists: ${relPath}`);
+    }
+    throw error;
+  }
   return note;
 }
 
-/**
- * Persist an edited note, touching `meta.updated` to now (and seeding `created` if it was
- * missing). This is the general save path for body and metadata changes alike.
- */
-export async function writeNote(
+async function checkVersion(vault: Vault, path: string, expected: string) {
+  assertVersion(path, await hashNote(vault, path), expected);
+}
+
+function assertVersion(path: string, actual: string, expected: string) {
+  if (actual !== expected)
+    throw new NoteConflictError(
+      `Note changed on disk: ${path}. Read it again and merge your changes.`,
+    );
+}
+
+/** Serialize outside the lock. Return the hash of our bytes, never a later writer's. */
+async function commitNote(
   vault: Vault,
-  relPath: string,
+  path: string,
   note: NoteEnvelope,
-): Promise<NoteEnvelope> {
-  const { abs, format } = resolveNote(vault, relPath);
+  baseHash: string,
+  renameTitle?: string,
+) {
+  const { abs, format } = resolveNote(vault, path);
   const timestamp = vault.now();
-  const updated: NoteEnvelope = {
+  const updated = {
     ...note,
     meta: { ...note.meta, created: note.meta.created ?? timestamp, updated: timestamp },
   };
-  await atomicWriteFile(abs, await format.serialize(updated));
-  return updated;
+  const data = await format.serialize(updated);
+  const hash = contentHash(Buffer.from(data));
+  return withVaultWriteLock(vault.root, async () => {
+    const target = renameTitle ? await titlePath(vault, path, renameTitle) : path;
+    const destination = resolveNotePath(vault, target);
+    const check = () => checkVersion(vault, path, baseHash);
+    if (destination === abs) {
+      await atomicWriteFile(abs, data, check);
+    } else {
+      // Publish without replacing a competing create. A crash can leave two copies.
+      await check();
+      await atomicWriteFile(destination, data, 'create');
+      await check();
+      await rm(abs);
+    }
+    return { note: updated, hash, path: target };
+  });
 }
 
-/**
- * Replace a note's body blocks, preserving all metadata (and touching `updated`). This is the
- * editor autosave path — read current envelope, swap blocks, write. Metadata is untouched unless
- * a separate op changes it (E2 acceptance: metadata survives editing).
- */
-export async function updateNoteBlocks(
+export async function writeNote(vault: Vault, path: string, note: NoteEnvelope, baseHash?: string) {
+  return (await commitNote(vault, path, note, baseHash ?? (await hashNote(vault, path)))).note;
+}
+
+export interface NotePatch {
+  title?: string;
+  tags?: readonly string[];
+  blocks?: unknown[];
+}
+
+/** One version check covers the entire edit, including a title-driven rename. */
+export async function updateNoteGuarded(
   vault: Vault,
-  relPath: string,
-  blocks: unknown[],
-): Promise<NoteEnvelope> {
-  const note = await readNote(vault, relPath);
-  return writeNote(vault, relPath, { ...note, blocks });
+  path: string,
+  patch: NotePatch,
+  baseHash: string,
+) {
+  if (!baseHash) throw new NoteConflictError('Read the note before updating it.');
+  const { note, hash } = await readNoteSnapshot(vault, path, baseHash);
+  const title = patch.title?.trim();
+  const next = patch.tags ? setTags(note, patch.tags) : note;
+  if (title) next.meta.title = title;
+  if (patch.blocks) next.blocks = patch.blocks;
+  return commitNote(vault, path, next, hash, title);
 }
 
-/** Replace a note's tags, preserving body and other metadata. */
-export async function updateNoteTags(
-  vault: Vault,
-  relPath: string,
-  tags: readonly string[],
-): Promise<NoteEnvelope> {
-  const note = await readNote(vault, relPath);
-  return writeNote(vault, relPath, setTags(note, tags));
+export async function updateNoteBlocks(vault: Vault, path: string, blocks: unknown[]) {
+  return (await updateNoteGuarded(vault, path, { blocks }, await hashNote(vault, path))).note;
 }
 
-/** Set a note's display title (in metadata), preserving body and other metadata. */
-export async function updateNoteTitle(
-  vault: Vault,
-  relPath: string,
-  title: string,
-): Promise<NoteEnvelope> {
-  const note = await readNote(vault, relPath);
-  return writeNote(vault, relPath, { ...note, meta: { ...note.meta, title } });
+export async function updateNoteTags(vault: Vault, path: string, tags: readonly string[]) {
+  return (await updateNoteGuarded(vault, path, { tags }, await hashNote(vault, path))).note;
 }
 
-/** Content hash of a note file's bytes — the baseline for the conflict guard (ADR 0002). */
+export async function updateNoteTitle(vault: Vault, path: string, title: string) {
+  const { note, hash } = await readNoteSnapshot(vault, path);
+  return writeNote(vault, path, { ...note, meta: { ...note.meta, title } }, hash);
+}
+
 export async function hashNote(vault: Vault, relPath: string): Promise<string> {
-  const abs = resolveNotePath(vault, relPath);
-  return contentHash(await readFile(abs));
+  return contentHash(await readFile(resolveNotePath(vault, relPath)));
 }
 
-/**
- * Save blocks only if the file still matches `baseHash` (the hash the caller last read). If the
- * file changed on disk since — an agent, a git pull, another editor — this throws
- * {@link NoteConflictError} instead of clobbering (ADR 0002 compare-and-swap). Returns the new hash.
- */
 export async function updateNoteBlocksGuarded(
   vault: Vault,
-  relPath: string,
+  path: string,
   blocks: unknown[],
   baseHash: string,
-): Promise<string> {
-  if ((await hashNote(vault, relPath)) !== baseHash) {
-    throw new NoteConflictError(`note changed on disk since last read: ${relPath}`);
-  }
-  await updateNoteBlocks(vault, relPath, blocks);
-  return hashNote(vault, relPath);
+) {
+  return (await updateNoteGuarded(vault, path, { blocks }, baseHash)).hash;
 }
 
 /** Create an empty folder at a vault-relative path (for the tree's "new folder" action). */
@@ -386,14 +423,16 @@ export async function setFolderOrder(
 
 /** Move a note to a new vault-relative path (across folders). Refuses to overwrite a target. */
 export async function moveNote(vault: Vault, fromRel: string, toRel: string): Promise<void> {
-  if (isDrawing(fromRel) !== isDrawing(toRel))
-    throw new InvalidPathError('Keep the drawing extension.');
   const fromAbs = resolveNotePath(vault, fromRel);
   const toAbs = resolveNotePath(vault, toRel);
-  if (await pathExists(toAbs)) {
-    throw new NoteExistsError(`destination already exists: ${toRel}`);
-  }
-  await atomicRename(fromAbs, toAbs);
+  if (noteExtensionOf(fromRel) !== noteExtensionOf(toRel))
+    throw new InvalidPathError(
+      'Keep the original extension when moving a note. Use convert to change format.',
+    );
+  await withVaultWriteLock(vault.root, async () => {
+    if (await pathExists(toAbs)) throw new NoteExistsError(`destination already exists: ${toRel}`);
+    await atomicRename(fromAbs, toAbs);
+  });
 }
 
 /**
@@ -480,22 +519,24 @@ export async function setNoteTitle(
 ): Promise<{ path: string; title: string }> {
   const trimmed = title.trim();
   if (!trimmed) return { path: relPath, title: '' };
-  await updateNoteTitle(vault, relPath, trimmed);
-  const base = titleToFilenameBase(trimmed);
-  // The note keeps its own format, so the filename keeps its own extension.
-  const extension = noteExtensionOf(relPath) ?? defaultNoteExtension(vault);
-  const currentBase = noteDisplayName(relPath);
-  if (!base || base === currentBase) return { path: relPath, title: trimmed };
-  const dir = dirname(relPath);
+  const { path } = await updateNoteGuarded(
+    vault,
+    relPath,
+    { title: trimmed },
+    await hashNote(vault, relPath),
+  );
+  return { path, title: trimmed };
+}
+
+async function titlePath(vault: Vault, path: string, title: string) {
+  const base = titleToFilenameBase(title);
+  if (!base || base === noteDisplayName(path)) return path;
+  const extension = noteFormatForPath(path).extension;
+  const dir = dirname(path);
   for (let n = 0; ; n += 1) {
     const name = `${numberedName(base, n)}${extension}`;
-    if (dir !== '.' && `${dir}/${name}` === relPath) return { path: relPath, title: trimmed };
-    try {
-      return { path: await renameNote(vault, relPath, name), title: trimmed };
-    } catch (error) {
-      if (error instanceof NoteExistsError) continue;
-      throw error;
-    }
+    const target = dir === '.' ? name : `${dir}/${name}`;
+    if (path === target || !(await pathExists(resolveNotePath(vault, target)))) return target;
   }
 }
 
@@ -515,7 +556,7 @@ function trashRelFor(vault: Vault, relPath: string): string {
 export async function trashNote(vault: Vault, relPath: string): Promise<string> {
   const fromAbs = resolveNotePath(vault, relPath);
   const trashRel = trashRelFor(vault, relPath);
-  await atomicRename(fromAbs, join(vault.root, trashRel));
+  await withVaultWriteLock(vault.root, () => atomicRename(fromAbs, join(vault.root, trashRel)));
   return trashRel;
 }
 
@@ -553,7 +594,7 @@ export async function moveFolder(vault: Vault, fromRel: string, toRel: string): 
 export async function trashFolder(vault: Vault, relPath: string): Promise<string> {
   const fromAbs = resolveInVault(vault, relPath);
   const trashRel = trashRelFor(vault, relPath);
-  await atomicRename(fromAbs, join(vault.root, trashRel));
+  await withVaultWriteLock(vault.root, () => atomicRename(fromAbs, join(vault.root, trashRel)));
   return trashRel;
 }
 

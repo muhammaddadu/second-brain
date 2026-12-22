@@ -266,6 +266,7 @@ export interface SetTagsResult {
 
 /** Result of a title edit: the note's (possibly renamed) path and the applied title. */
 export interface SetTitleResult {
+  hash: string;
   path: string;
   title: string;
 }
@@ -319,9 +320,9 @@ export interface VaultApi {
   ): Promise<RepairResult>;
   /** Save blocks only if the file still matches `baseHash`; otherwise reports a conflict. */
   saveBlocks(path: string, blocks: unknown[], baseHash: string): Promise<SaveResult>;
-  setTags(path: string, tags: string[]): Promise<SetTagsResult>;
+  setTags(path: string, tags: string[], baseHash: string): Promise<SetTagsResult>;
   /** Set the note's title and rename its file to match; returns the (possibly new) path. */
-  setTitle(path: string, title: string): Promise<SetTitleResult>;
+  setTitle(path: string, title: string, baseHash: string): Promise<SetTitleResult>;
   /** Create a new note in `folder` (vault-relative, '' for root); returns the created path. */
   newDrawing(folder: string): Promise<string>;
   readDrawing(path: string): Promise<{ raw: string; hash: string }>;

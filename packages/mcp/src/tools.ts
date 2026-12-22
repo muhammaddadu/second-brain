@@ -8,7 +8,6 @@
 import {
   createNote,
   defaultNoteExtension,
-  exportNoteToMarkdown,
   getTags,
   importMarkdownAsNote,
   indexPath,
@@ -20,17 +19,16 @@ import {
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
-  readNote,
+  readNoteSnapshot,
   readNoteText,
   readRules,
   recallRelated,
   searchProvider,
   searchVault,
-  setNoteTitle,
+  snapshotToMarkdown,
   syncIndex,
   trashNote,
-  updateNoteBlocks,
-  updateNoteTags,
+  updateNoteGuarded,
   type Vault,
 } from '@brain/core';
 import { z } from 'zod';
@@ -144,10 +142,10 @@ export const VAULT_TOOLS: VaultTool[] = [
     handler: async (vault, args) => {
       const relPath = String(args.path);
       if (isDrawing(relPath)) return (await readNoteText(vault, relPath)).text;
-      const note = await readNote(vault, relPath);
-      const markdown = await exportNoteToMarkdown(vault, relPath);
+      const { note, hash } = await readNoteSnapshot(vault, relPath);
+      const markdown = await snapshotToMarkdown(vault, relPath, note);
       const tags = getTags(note);
-      return `# ${noteTitle(relPath, note.meta.title)}\n${tags.length ? `Tags: ${tags.join(', ')}\n` : ''}\n${markdown}`;
+      return `baseHash: ${hash}\n# ${noteTitle(relPath, note.meta.title)}\n${tags.length ? `Tags: ${tags.join(', ')}\n` : ''}\n${markdown}`;
     },
   },
   {
@@ -179,23 +177,31 @@ export const VAULT_TOOLS: VaultTool[] = [
   },
   {
     name: 'update_note',
-    description: `Update a note's content (Markdown), title, and/or tags. A title change also renames the file to match. ${WRITE_REMINDER}`,
+    description: `Update a note's content (Markdown), title, and/or tags. Pass the baseHash from read_note. On conflict, read again and merge. A title change also renames the file to match. ${WRITE_REMINDER}`,
     schema: {
       path,
+      baseHash: z
+        .string()
+        .min(1)
+        .describe('Exact baseHash returned by read_note for this version.'),
       content: z.string().optional().describe('Replacement body as Markdown'),
       title: z.string().optional(),
       tags: z.array(z.string()).optional(),
     },
     handler: async (vault, args) => {
-      let relPath = String(args.path);
-      if (typeof args.title === 'string') {
-        relPath = (await setNoteTitle(vault, relPath, args.title)).path;
-      }
-      if (Array.isArray(args.tags)) await updateNoteTags(vault, relPath, args.tags.map(String));
-      if (typeof args.content === 'string') {
-        await updateNoteBlocks(vault, relPath, await markdownToBlocks(args.content));
-      }
-      return `Updated ${relPath}`;
+      const { path } = await updateNoteGuarded(
+        vault,
+        String(args.path),
+        {
+          ...(typeof args.title === 'string' ? { title: args.title } : {}),
+          ...(Array.isArray(args.tags) ? { tags: args.tags.map(String) } : {}),
+          ...(typeof args.content === 'string'
+            ? { blocks: await markdownToBlocks(args.content) }
+            : {}),
+        },
+        String(args.baseHash),
+      );
+      return `Updated ${path}`;
     },
   },
   {

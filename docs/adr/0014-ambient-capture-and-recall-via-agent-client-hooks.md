@@ -137,3 +137,7 @@ Two sub-decisions follow from the drivers:
 - Hook payload drift breaks a client more than once, or a client removes the ability to inject context → fall back to option 2's prompt layers for that client and document it as degraded.
 - A local model becomes good enough and cheap enough to distil transcripts on-device → option 4's egress objection dissolves, and a background distiller becomes strictly better than blocking `Stop`.
 - Owners start disabling the `Stop` gate → the salience threshold is wrong, not the mechanism; tune what counts as capture-worthy before touching the architecture.
+
+## Update for 0.3.4 (2026-12-22)
+
+The desktop, CLI and MCP now coordinate note commits with an independent SQLite writer lock. CLI and MCP updates must supply the revision read by the agent. The earlier limitation for headless updates still applies to older clients and direct file writers. See [editing existing notes](../guides/agent-integration.md#editing-existing-notes-from-034).

@@ -23,7 +23,7 @@ A thin shell over core ([E5](../product/epics/E5-cli.md)) for agents/scripts and
 | \`brain search <query> [--limit N]\` | search the same index as the editor |
 | \`brain recall <path> [--hops N] [--kinds …] [--limit N]\` | multi-hop related notes from a seed (graph walk; \`--json\` for trails) |
 | \`brain create <path> [--title T] [--tags a,b] [--content "markdown"]\` | create a note |
-| \`brain update <path> [--title] [--tags] [--content]\` | update title / tags / body |
+| \`brain update <path> --base-hash HASH [--title] [--tags] [--content]\` | update title / tags / body |
 | \`brain move <from> <to>\` · \`brain tag <path> [--set/--add/--remove]\` · \`brain trash <path>\` | move / retag / delete-to-trash |
 | \`brain rules\` | print the vault's \`RULES.md\` |
 | \`brain index rebuild\` | rebuild the derived search index |
@@ -67,7 +67,13 @@ claude mcp add second-brain -- node packages/mcp/dist/index.js --vault /path/to/
 - Working the **filesystem directly**, check the extension: read `.md` as frontmatter + body, `.note.json` as the envelope. Prefer the vault's existing format when creating files (the in-vault `AGENTS.md` states it, and `.brain/vault.json` → `defaultNoteFormat` is authoritative).
 - Metadata lives in the same keys in both (`title`, `tags`, `created`, `updated`, `properties`) — frontmatter in Markdown notes, `meta` in JSON notes. Unknown keys are preserved in both.
 
-**Concurrency (operator note):** headless `update_note` replaces the note body directly — it does **not** use the editor's compare-and-swap guard (an agent has no `baseHash` to compare). Writes are still atomic (no torn files, [ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)), but if the desktop app and an agent edit the *same note* at the same instant, the later write wins for that note (the app side surfaces this via its live watcher + conflict banner; the agent side does not). In practice agents and the human rarely edit the identical note simultaneously; if you script bulk agent edits while actively editing in the app, expect last-writer-wins per note. Read-modify-write on the freshest content to minimise the window.
+### Editing existing notes from 0.3.4
+
+Read before editing. The CLI returns a top-level `baseHash` alongside the note in `brain read <path> --json`. Use that exact value with `brain update <path> --base-hash HASH` and `brain tag <path> --set a,b --base-hash HASH`. Incremental tag additions and removals read the current note themselves. MCP returns the hash on the first line of `read_note`. Pass it as `baseHash` to `update_note`, including title-only and tag-only edits. Restart older MCP processes after updating.
+
+On conflict, read again and merge the intended change into the new version before retrying. Replacing just the token would throw away the other writer’s work. Use `brain convert` to change formats. Moves keep the original extension.
+
+Coordinated saves cover current desktop, CLI and MCP clients on the same local filesystem. Older clients and direct file edits bypass the lock. Core checks the file again before publishing, but an external writer can still race the final filesystem operation.
 
 ## Connect a coding agent
 

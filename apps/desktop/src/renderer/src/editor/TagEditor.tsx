@@ -3,10 +3,14 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 
 export function TagEditor({
+  getHash,
+  onConflict,
   path,
   initial,
   onSaved,
 }: {
+  getHash: () => string;
+  onConflict: () => void;
   path: string;
   initial: string[];
   /** Report the note's new content hash after a tag write, so the editor's conflict guard stays in sync. */
@@ -19,11 +23,12 @@ export function TagEditor({
     const previous = tags;
     setTags(next); // optimistic
     try {
-      const saved = await window.vault.setTags(path, next);
+      const saved = await window.vault.setTags(path, next, getHash());
       setTags(saved.tags);
       onSaved?.(saved.hash);
     } catch (error) {
       console.error(error);
+      onConflict();
       setTags(previous); // roll back if the write failed (e.g. note vanished)
     }
   }

@@ -30,7 +30,10 @@ export async function importMarkdownAsNote(
  * rows stay readable with the app gone.
  */
 export async function exportNoteToMarkdown(vault: Vault, relPath: string): Promise<string> {
-  const note = await readNote(vault, relPath);
+  return snapshotToMarkdown(vault, relPath, await readNote(vault, relPath));
+}
+
+export async function snapshotToMarkdown(vault: Vault, relPath: string, note: NoteEnvelope) {
   const body = await blocksToMarkdown(note.blocks);
   if (!note.meta.properties || Object.keys(note.meta.properties).length === 0) return body;
   const dir = dirname(relPath);

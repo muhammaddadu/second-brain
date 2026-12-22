@@ -62,7 +62,7 @@ Guarded by `ambient-perf.test.ts` (core) and `recall-perf.test.ts` (CLI). The re
 - [x] The salience predicate itself is pure and tested: a session with no owner prompt, or one that changed nothing, is not worth capturing. — `isWorthCapturing`, `transcript.test.ts`
 - [x] Capture/recall directive wording is assembled in core from `RULES.md` text (not read from any config of its own), with a stated fallback policy when a vault has no rules. — `ambient.ts`; `ambient.test.ts` (12 tests)
 - [x] Capture writes go through existing core mutations only, and what protects them is now **measured rather than asserted**: writes are atomic ([ADR 0002](../../adr/0002-vault-concurrency-atomic-write-rename.md)) and deletes are recoverable via trash. — `server.test.ts` → "what protects an unattended capture write"
-- [ ] **The E3 conflict guard does NOT apply to capture writes** — it is wired only to the desktop IPC, so a capture lands last-writer-wins and can silently overwrite an owner edit made seconds earlier. Pinned by a test that documents the gap ([ADR 0014 → Correction](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md)). **Open decision:** accept it, move captures to an inbox, or give the capture path its own hash-and-refuse guard.
+- [x] CLI and MCP updates require the version read by the agent and reject stale captures before changing the file. Verified by `server.test.ts`, `run.test.ts` and the separate-process race in `cli.e2e.test.ts`.
 - [x] Recall's index cost is isolated behind a **dynamic** import, so `session-start` / `stop` still never load SQLite. — `run-hook.ts`
 - [x] `brain-hook` startup does not initialise the SQLite index for `SessionStart` / `Stop` paths — asserted by a static import-closure walk over the real source, with a meta-test proving the guard is not vacuous. Measured: **~40 ms** wall clock for a full `stop` invocation of the built binary. — `ambient-runtime.test.ts` → `load cost guard`
 - [x] `RULES.md` is read at hook time, so editing it changes behaviour with no rebuild and no restart. — `ambient-runtime.test.ts` changes the rules between two calls and asserts the directive changes
@@ -97,7 +97,7 @@ Guarded by `ambient-perf.test.ts` (core) and `recall-perf.test.ts` (CLI). The re
 
 ## Notes
 
-- **The write policy is the accepted risk.** Captures auto-file directly into the vault, including appends to notes the owner authored, with no review queue — recoverability comes from trash + atomic rename + conflict guard. Inbox-staged writes are the documented fallback if this proves damaging ([ADR 0014](../../adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md) → Revisit if).
+- **Capture updates** through the CLI and MCP require the previous version from the same note. Agents editing files directly must still check for changes themselves.
 - No new egress: the distilling agent is the one already in the conversation. Core gains no model credentials in this epic — that was the deciding objection against a background distiller.
 - Hook payload shapes are third-party and unversioned. Treat every adapter as a contract that will break, and prefer failing loudly to steering silently.
 - Marketing (`apps/web`) may describe ambient capture only after phase 1 ships.

@@ -12,6 +12,8 @@ Main sends conflict notifications separately and groups changed paths in 100 ms 
 
 Keyword results appear first. The palette waits briefly before asking for semantic results and keeps the selected note fixed once you start navigating. Pausing embeddings leaves keyword search running. Closing the last window or quitting releases the desktop search process. If the owner enabled [indexing after quit](../guides/getting-started.md#keep-search-up-to-date-after-quitting), a separate watcher uses the bundled Node runtime. Only a disposable child process loads model weights. The next window removes the watcher’s session file before opening a new index handle.
 
+On macOS, closing the last window starts a native menu bar accessory. The editor leaves the Dock once the menu is ready and returns on reopen or if the menu fails. The detached watcher runs under the bundled UI-element helper. When the editor exits, the watcher detects the closed input pipe and takes over the menu. The accessory only returns menu commands to its parent and exits with it.
+
 The editor, CLI, MCP and prompt hooks call the same core ranking function, `hybridSearch`, against the same per-vault SQLite index. The desktop keeps an open handle and an adapter. CLI and MCP use `searchVault` to reconcile files before a query and remove the editor’s snippet highlighting. The prompt hook shares the local provider and ranking but checks freshness separately and applies the owner’s match threshold before sharing excerpts.
 
 ## Shape
@@ -52,6 +54,8 @@ graph TD
 ## Concurrency
 
 The desktop app and coding agents can edit the same vault. Core writes each note to a temporary file in the same directory, flushes it, then renames it over the target. The watcher reports changes. The editor checks the content hash before saving and offers to reload or keep your version if the file has changed ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)). The search process, CLI and MCP coordinate index updates through short SQLite transactions and a rollback journal ([ADR 0015](../adr/0015-built-in-sqlite.md)).
+
+From 0.3.4, the desktop, CLI and MCP hold a shared per-vault writer lock across the last version check and file publication. The returned hash describes the bytes that writer published. A title change creates the new file exclusively before removing the original, so an interruption can leave both copies. Other editors do not participate in the lock. See [agent integration](../guides/agent-integration.md#editing-existing-notes-from-034).
 
 ## What doesn't exist here
 

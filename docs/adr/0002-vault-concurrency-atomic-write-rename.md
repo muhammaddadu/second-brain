@@ -71,3 +71,7 @@ It is the only option that satisfies drivers 1, 3, 4, and 5 simultaneously and w
 - Mechanism recorded in: [system-architecture](../architecture/system-architecture.md) → Concurrency
 - Conflict-detection *policy* built on this primitive: [E3 — File actions & live vault updates](../product/epics/E3-file-actions.md)
 - Index access mode: [data-model](../architecture/data-model.md) → Index schema (WAL)
+
+## Update for 0.3.4 (2026-12-22)
+
+The desktop, CLI and MCP now coordinate note commits with an independent SQLite writer lock. CLI and MCP updates must supply the revision read by the agent. The earlier limitation for headless updates still applies to older clients and direct file writers. See [editing existing notes](../guides/agent-integration.md#editing-existing-notes-from-034).

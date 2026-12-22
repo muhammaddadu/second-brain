@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +28,7 @@ import {
   trashNote,
   updateNoteBlocks,
   updateNoteBlocksGuarded,
+  updateNoteGuarded,
   type Vault,
   writeNote,
 } from './vault.js';
@@ -222,6 +224,77 @@ describe('vault operations', () => {
     expect(trashRel.startsWith(`${BRAIN_DIR}/${TRASH_DIRNAME}/`)).toBe(true);
     expect(await exists(join(fixture.root, 'Work'))).toBe(false); // recoverable, not gone
     expect(await exists(join(fixture.root, trashRel))).toBe(true);
+  });
+
+  it.each(['Race.note.json', 'Race.md'])(
+    'allows exactly one save from the same revision of %s',
+    async (path) => {
+      await createNote(vault, path);
+      const hash = await hashNote(vault, path);
+      const writes = await Promise.allSettled(
+        ['one', 'two'].map((text) =>
+          updateNoteBlocksGuarded(
+            openVault(vault.root),
+            path,
+            [{ type: 'paragraph', content: [{ type: 'text', text, styles: {} }] }],
+            hash,
+          ),
+        ),
+      );
+      expect(writes.filter((w) => w.status === 'fulfilled')).toHaveLength(1);
+      for (const result of writes) {
+        if (result.status === 'fulfilled') expect(result.value).toBe(await hashNote(vault, path));
+        else expect(result.reason).toBeInstanceOf(NoteConflictError);
+      }
+    },
+  );
+
+  it('rejects a change between parsing and publication and preserves the other writer', async () => {
+    const path = 'Journal/2026-07-07.note.json';
+    const hash = await hashNote(vault, path);
+    const race = openVault(vault.root, {
+      now: () => {
+        writeFileSync(join(vault.root, path), 'external edit');
+        return FIXTURE_TIMESTAMP;
+      },
+    });
+    await expect(updateNoteGuarded(race, path, { tags: ['stale'] }, hash)).rejects.toBeInstanceOf(
+      NoteConflictError,
+    );
+    expect(await readFile(join(vault.root, path), 'utf8')).toBe('external edit');
+  });
+
+  it('applies title, tags and body with one revision and refuses stale metadata', async () => {
+    const path = 'Journal/2026-07-07.note.json';
+    const hash = await hashNote(vault, path);
+    const saved = await updateNoteGuarded(
+      vault,
+      path,
+      { title: 'New', tags: ['ok'], blocks: [] },
+      hash,
+    );
+    expect(saved.path).toBe('Journal/New.note.json');
+    expect(await exists(join(vault.root, path))).toBe(false);
+    expect(saved.hash).toBe(await hashNote(vault, saved.path));
+    await expect(
+      updateNoteGuarded(vault, saved.path, { title: 'Old', tags: [] }, hash),
+    ).rejects.toBeInstanceOf(NoteConflictError);
+    expect(await readNote(vault, saved.path)).toMatchObject({
+      meta: { title: 'New', tags: ['ok'] },
+      blocks: [],
+    });
+  });
+
+  it.each([
+    ['a.md', 'b.note.json'],
+    ['a.note.json', 'b.md'],
+    ['a.md', 'b.excalidraw'],
+    ['a.excalidraw', 'b.md'],
+  ])('refuses to move %s to %s without conversion', async (from, to) => {
+    await writeFile(join(vault.root, from), 'original');
+    await expect(moveNote(vault, from, to)).rejects.toBeInstanceOf(InvalidPathError);
+    expect(await readFile(join(vault.root, from), 'utf8')).toBe('original');
+    expect(await exists(join(vault.root, to))).toBe(false);
   });
 
   it('guarded save succeeds when the file is unchanged and rejects when it changed', async () => {
