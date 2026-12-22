@@ -31,6 +31,13 @@ const views = [
     description:
       'Follow links between projects, people and ideas. Explore connections through shared tags and similar passages.',
   },
+  {
+    id: 'memory',
+    label: 'Memory',
+    alt: 'The Agent memory inbox shows a proposed flight mode check alongside the original offline map lesson and evidence from a ridge walk.',
+    description:
+      'Compare a proposed update with the current lesson. Read the evidence and decide what your agent should remember for this project.',
+  },
 ] as const;
 
 export function Product() {

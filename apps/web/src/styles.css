@@ -400,6 +400,7 @@ html:has(dialog[open]) {
   color: var(--accent);
   margin-top: 20px;
 }
+#memory,
 #ambient {
   align-items: center;
 }
@@ -412,6 +413,51 @@ html:has(dialog[open]) {
     0 7px 0 -1px var(--line),
     0 16px 35px #432b080c;
   border-radius: 6px;
+}
+.review h3 {
+  font-family: var(--serif);
+  font-size: clamp(1.55rem, 2.5vw, 2.12rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin-block: 12px 24px;
+}
+.review .revision {
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+.review :where(.revision + .revision) strong {
+  color: var(--accent);
+}
+.review p {
+  font-size: 1rem;
+  margin-top: 4px;
+}
+.review .actions {
+  gap: 10px;
+  margin-block: 8px 22px;
+}
+.review .button {
+  min-height: 44px;
+  padding: 8px 20px;
+  font-size: 1rem;
+  border: 1px solid var(--ink);
+}
+.review .button[aria-pressed="false"] {
+  background: transparent;
+  color: var(--ink);
+}
+.review .button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.review .button[aria-pressed="true"]:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.review .outcome {
+  border-left: 2px solid var(--accent);
+  padding-left: 16px;
 }
 .label,
 .sample :where(li) span {
@@ -599,6 +645,14 @@ footer .brand {
     gap: 9px;
   }
 }
+@media (max-width: 940px) {
+  nav {
+    gap: 14px;
+  }
+  .github span {
+    display: none;
+  }
+}
 @media (max-width: 800px) {
   .masthead {
     height: 72px;
@@ -727,6 +781,18 @@ footer .brand {
     width: 100%;
   }
 }
+@media (max-width: 570px) {
+  .choices {
+    min-width: 0;
+  }
+  .choices button {
+    flex: 1;
+    flex-direction: column;
+    padding: 7px 1px;
+    font-size: clamp(0.75rem, 3.5vw, 0.9rem);
+    gap: 4px;
+  }
+}
 @media (max-width: 500px) {
   .button {
     font-size: 0.98rem;
@@ -739,13 +805,6 @@ footer .brand {
   }
   .actions .text-link {
     font-size: 0.935rem;
-    gap: 4px;
-  }
-  .choices button {
-    flex: 1;
-    flex-direction: column;
-    padding: 7px 0;
-    font-size: 0.9rem;
     gap: 4px;
   }
   .sample {

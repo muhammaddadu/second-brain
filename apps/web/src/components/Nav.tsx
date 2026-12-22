@@ -38,6 +38,8 @@ const paths = {
   write: 'M15 5l4 4M5 15 17 3a2.8 2.8 0 0 1 4 4L9 19l-6 2z',
   draw: 'M4 17C14 4 1 2 3 13c2 13 10-15 11-3s4 2 7 1M3 21h18',
   find: 'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+  memory:
+    'M8 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2v18M11 12l2 2 4-5',
   graph:
     'M8 11l8-5M8 14l8 4M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
 };
@@ -89,7 +91,8 @@ export function Nav() {
         </button>
         <nav id="links" aria-label="Main" data-open={open}>
           <a href="#product">Product tour</a>
-          <a href="#ambient">AI agents</a>
+          <a href="#memory">Agent memory</a>
+          <a href="#ambient">Note sharing</a>
           <a href="#questions">FAQ</a>
           <a href="#download">Download</a>
         </nav>

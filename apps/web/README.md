@@ -13,13 +13,13 @@ The site sells the **shipped** product only:
   format for new notes and convert either way ([E12](../../docs/product/epics/E12-markdown-vaults.md),
   [ADR 0013](../../docs/adr/0013-per-file-note-format-markdown-vaults.md))
 - `RULES.md`, hybrid search, knowledge graph, **multi-hop recall**, databases, wikilinks
-- Vision: agents summarise/file the day; the next agent reuses that context (including graph walks)
+- Project memory with duplicate detection, owner review and linked lesson updates ([E14](../../docs/product/epics/E14-local-agent-memory.md))
 
 Do **not** market cloud-hosted memory, folderless auto-organisation, or other concepts still parked in [E10](../../docs/product/epics/E10-deeper-memory-semantics.md) until those themes are accepted and shipped.
 
 ## Design and verification
 
-The one-page tour follows a sample walking guide through the editor, Excalidraw, search and graph. The screenshots under `public/shots` come from a production-mode desktop build with synthetic notes. Keep paths, accounts and personal material out of captures. The swallow, lake and map are original AI-generated illustrations. The agent example uses three fixed excerpts to show how the four matching options change what a connected client receives. It never reads a visitor’s notes or contacts an AI provider.
+The one-page tour follows a sample walking guide through the editor, Excalidraw, search, graph and Agent memory. The review example shows how approval or rejection changes the lesson available to the next chat. Its state lasts only until reload. The screenshots under `public/shots` come from a production-mode desktop build with synthetic notes. Use `BUILD_ENV=production` when building and `BRAIN_NO_VIBRANCY=1` when capturing to keep the sidebar opaque against the lake illustration. Keep paths, accounts and personal material out of captures. The swallow, lake and map are original AI-generated illustrations. The agent example uses three fixed excerpts to show how the four matching options change what a connected client receives. It never reads a visitor’s notes or contacts an AI provider.
 
 The previous long, diagram-led page made people scroll past the explanation to see the app. The site pairs the [Courier swallow](../../assets/brand/README.md) with warm paper, serif type and a dark theme. A single illustrated opening leads into a screenshot tour. The same example explains agent access below it. See the [sharing image](public/og-card.png) and [editor screenshot](public/shots/write.webp).
 

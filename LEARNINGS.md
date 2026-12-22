@@ -232,3 +232,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The first local bundle for the Codex memory helper was 21 MB.
 **Why:** Bundling the vault module for two functions pulled in the note format and editor dependencies.
 **Fix / Correct approach:** Reuse the installed desktop runtime’s vault module at that boundary. The standalone memory logic was about 24 KB. Verify proposal, approval and recall together in a scratch vault using the installed runtime.
+
+## Capture an opaque sidebar for the website tour (2026-12-22)
+
+**What went wrong:** The landscape showed through the Agent memory screenshot, making the sidebar harder to read.
+**Why:** A Mac window with vibrancy enabled produced a screenshot with an alpha channel.
+**Fix / Correct approach:** Launch the production build with `BRAIN_NO_VIBRANCY=1` for tour screenshots. Check the lossless WebP for transparency and inspect it against the actual website background.

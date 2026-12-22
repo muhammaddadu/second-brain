@@ -22,8 +22,8 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
           <em>your next chat.</em>
         </h1>
         <p>
-          Second Brain keeps notes and drawings on your computer. Let Codex, Claude Code or Gemini
-          CLI find the details you’d otherwise have to repeat.
+          Keep notes and drawings on your computer. Let Codex, Claude Code or Gemini CLI find your
+          notes and recall the project lessons you approve.
         </p>
         <DownloadActions release={release} />
       </div>

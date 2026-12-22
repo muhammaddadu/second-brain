@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Ambient } from './components/Ambient';
 import { Download } from './components/Download';
 import { Hero } from './components/Hero';
+import { Memory } from './components/Memory';
 import { Brand, Icon, Nav } from './components/Nav';
 import { Product } from './components/Product';
 import { asset } from './lib/assets';
@@ -30,6 +31,14 @@ const questions = [
     'On macOS and Linux, connect Codex, Claude Code or Gemini CLI in Settings. On Windows, use the command line. Other tools can work with the same files through the MCP server.',
   ],
   [
+    'What if my agent suggests the same lesson twice?',
+    'Second Brain skips repeated text and flags matching titles or similar wording. Your agent can propose an addition or a replacement. You can compare both versions before you decide. Approving the update retires the old version and keeps its history. Rejecting it leaves the current lesson in place.',
+  ],
+  [
+    'Where does agent memory live?',
+    'Lessons, sources and review history stay in a local file in your vault. The app keeps them out of ordinary note search. A connected agent may send approved lessons to its provider. Pause a project to stop new suggestions and recall, or retire a lesson you no longer need.',
+  ],
+  [
     'Can an agent change my notes?',
     'The desktop connection shares context without granting write access. Agents with file access, the CLI or the MCP server can write notes. The optional Claude Code capture hook can file updates automatically. Keep backups and avoid editing the same note at the same time.',
   ],
@@ -51,6 +60,7 @@ export default function App() {
         <main id="main">
           <Hero release={release} />
           <Product />
+          <Memory />
           <Ambient />
           <section id="questions" className="wrap spread">
             <div>
