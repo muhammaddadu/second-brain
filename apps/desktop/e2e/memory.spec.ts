@@ -107,6 +107,22 @@ test('review a CLI lesson, recall it in a fresh agent session and withdraw it', 
     expect(recall()).toBe('');
     await button('Resume').click();
     await expect(button('Pause')).toBeVisible();
+    const changes = [...args];
+    changes[changes.indexOf('--lesson') + 1] =
+      'Test SQLite migration checks with two database versions.';
+    const match = JSON.parse(cli('cli', changes));
+    expect(match.status).toBe('approved');
+    expect(cli('cli', [...changes, '--supersede', match.reference])).toContain('"created":true');
+    await button('Inbox (1)').click();
+    await page.getByText(/Replaces .* on approval/).click();
+    await expect(
+      page.getByText('Test SQLite migration checks with an existing database.', { exact: true }),
+    ).toBeVisible();
+    await button('Approve').click();
+    await button('Approved').click();
+    await expect(button('Retire')).toHaveCount(1);
+    expect(recall()).toContain('two database versions');
+    expect(recall()).not.toContain('existing database');
     await button('Retire').click();
     await expect(button('Retire')).toHaveCount(0);
     expect(recall()).toBe('');

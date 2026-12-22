@@ -136,6 +136,17 @@ it('allows proposal and recall only after desktop review, separate from note sea
   const result = await call('recall_memory', query);
   expect(result).toContain(args.lesson);
   expect(result).not.toContain(args.evidence);
+  const change = { ...args, lesson: 'Prefer endpoint aliases with a fallback.' };
+  const match = JSON.parse(await call('propose_memory', change));
+  expect(match).toMatchObject({
+    created: false,
+    status: 'approved',
+    current: { lesson: args.lesson },
+  });
+  expect(await call('propose_memory', { ...change, enhance: match.reference })).toContain(
+    '"created":true',
+  );
+  expect(await call('recall_memory', query)).toBe(result);
 });
 
 it('recall returns shared-tag neighbours from a seed note', async () => {

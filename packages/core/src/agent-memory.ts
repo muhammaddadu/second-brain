@@ -6,6 +6,13 @@ import { atomicWriteFile } from './atomic.js';
 import { readClientConfig, writeClientConfig } from './client-config.js';
 import { NoteConflictError } from './errors.js';
 import {
+  duplicateLesson,
+  lessonReference,
+  matchResult,
+  replacedLessons,
+  similarLesson,
+} from './lesson-matching.js';
+import {
   type AgentMemory,
   activeMemoryProject,
   assertMemorySize,
@@ -14,6 +21,7 @@ import {
   type LessonStatus,
   lessonRevision,
   lessonText,
+  type ProjectLesson,
   proposalFields,
   readMemoryFile,
   resolveMemoryProject,
@@ -31,15 +39,21 @@ export interface ReviewLesson {
 
 export async function memoryInbox(vault: Vault) {
   const { memory } = await readMemoryFile(vault.root);
-  return memory.projects.map((project) => ({
-    ...project,
-    lessons: project.lessons.map((item) => ({
-      ...item,
-      status: item.decisions.at(-1)?.status ?? 'pending',
-      text: item.decisions.at(-1)?.lesson ?? item.lesson,
-      revision: lessonRevision(item),
-    })),
-  }));
+  return memory.projects.map((project) => {
+    const replaced = replacedLessons(project.lessons);
+    return {
+      ...project,
+      lessons: project.lessons.map((item) => ({
+        ...item,
+        replacedBy: replaced.get(item.id),
+        status: replaced.has(item.id)
+          ? ('retired' as const)
+          : (item.decisions.at(-1)?.status ?? 'pending'),
+        text: item.decisions.at(-1)?.lesson ?? item.lesson,
+        revision: lessonRevision(item),
+      })),
+    };
+  });
 }
 
 export type MemoryInbox = Awaited<ReturnType<typeof memoryInbox>>;
@@ -102,27 +116,83 @@ export async function setMemoryProject(
   return root;
 }
 
-function normalise(text: string) {
-  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+export interface ProposalOptions {
+  enhance?: string | undefined;
+  supersede?: string | undefined;
+  distinct?: string | undefined;
 }
 
-/** Retrying a submission cannot approve, reopen or rewrite an earlier decision. */
-export async function proposeLesson(vault: Vault, cwd: string, proposal: LessonProposal) {
+function pendingUpdate(items: ProjectLesson[], id: string) {
+  return items.find(
+    (item) =>
+      item.replaces?.id === id && (item.decisions.at(-1)?.status ?? 'pending') === 'pending',
+  );
+}
+
+function approvedTarget(items: ProjectLesson[], link: NonNullable<ProjectLesson['replaces']>) {
+  const target = items.find((item) => item.id === link.id);
+  if (
+    !target ||
+    lessonRevision(target) !== link.revision ||
+    target.decisions.at(-1)?.status !== 'approved' ||
+    replacedLessons(items).has(target.id)
+  )
+    throw new NoteConflictError(
+      'The approved lesson changed. Check the current guidance before proposing an update.',
+    );
+  return target;
+}
+
+/** A match never grants permission to change an existing decision. */
+export async function proposeLesson(
+  vault: Vault,
+  cwd: string,
+  proposal: LessonProposal,
+  options: ProposalOptions = {},
+) {
   const input = proposalFields(proposal);
-  const key = normalise(input.lesson);
+  const actions = (['enhance', 'supersede', 'distinct'] as const).filter(
+    (k) => options[k] !== undefined,
+  );
+  if (actions.length > 1) throw new Error('Choose only one of enhance, supersede or distinct.');
+  const action = actions[0];
   return changeMemory(vault, async (memory) => {
     const project = await resolveMemoryProject(memory, cwd);
     if (!project)
       throw new Error(
         'Agent memory is off for this project. The owner can enable it in Agent memory.',
       );
-    const existing = project.lessons.find(
-      (item) =>
-        normalise(item.lesson) === key || normalise(item.decisions.at(-1)?.lesson ?? '') === key,
-    );
-    if (existing) return { id: existing.id, created: false };
+    const items = project.lessons;
+    const duplicate = duplicateLesson(items, input.lesson);
+    if (duplicate) return { id: duplicate.id, created: false };
+    const replaced = replacedLessons(items);
+    const active = items.filter((item) => !replaced.has(item.id));
+    let replaces: ProjectLesson['replaces'];
+    if (action) {
+      const reference = options[action];
+      const target = active.find((item) => reference === lessonReference(item));
+      if (!target)
+        throw new NoteConflictError('Invalid or stale lesson reference for this project.');
+      if (action !== 'distinct') {
+        replaces = { kind: action, id: target.id, revision: lessonRevision(target) };
+        approvedTarget(items, replaces);
+        const pending = pendingUpdate(items, target.id);
+        if (pending) return matchResult(pending);
+      } else if (similarLesson(active, input)?.id !== target.id) {
+        throw new NoteConflictError('Check the closest match before submitting a distinct lesson.');
+      }
+    } else {
+      const match = similarLesson(active, input);
+      if (match) return matchResult(match);
+    }
     const id = randomUUID();
-    project.lessons.unshift({ ...input, id, created: vault.now(), decisions: [] });
+    items.unshift({
+      ...input,
+      id,
+      created: vault.now(),
+      decisions: [],
+      ...(replaces ? { replaces } : {}),
+    });
     return { id, created: true };
   });
 }
@@ -131,14 +201,47 @@ export async function reviewLesson(vault: Vault, root: string, review: ReviewLes
   await changeMemory(vault, async (memory) => {
     const project = memory.projects.find((p) => p.root === root);
     const item = project?.lessons.find((l) => l.id === review.id);
-    if (!item || lessonRevision(item) !== review.revision)
+    if (
+      !project ||
+      !item ||
+      lessonRevision(item) !== review.revision ||
+      replacedLessons(project.lessons).has(item.id)
+    )
       throw new NoteConflictError('This proposal changed. Refresh before reviewing it.');
     const last = item.decisions.at(-1);
     if (!canReview(last?.status ?? 'pending', review.status))
       throw new Error('Invalid review action.');
     const saved = last?.lesson ?? item.lesson;
     const lesson = review.status === 'approved' ? lessonText(review.lesson ?? saved) : saved;
-    item.decisions.push({ status: review.status, lesson, at: vault.now() });
+    if (
+      review.status === 'approved' &&
+      duplicateLesson(
+        project.lessons.filter(
+          (other) => other !== item && other.decisions.at(-1)?.status === 'approved',
+        ),
+        lesson,
+      )
+    )
+      throw new Error('This guidance is already approved. Edit the proposal or reject it.');
+    const at = vault.now();
+    if (
+      item.replaces &&
+      !item.decisions.some((d) => d.status === 'approved') &&
+      review.status !== 'rejected'
+    ) {
+      const target = approvedTarget(project.lessons, item.replaces);
+      const pending = pendingUpdate(project.lessons, target.id);
+      if (pending && pending !== item)
+        throw new NoteConflictError('Another update is pending review.');
+      if (review.status === 'approved') {
+        target.decisions.push({
+          status: 'retired',
+          lesson: target.decisions.at(-1)?.lesson ?? target.lesson,
+          at,
+        });
+      }
+    }
+    item.decisions.push({ status: review.status, lesson, at });
   });
 }
 
@@ -152,7 +255,9 @@ export async function recallLessons(
   const project = await activeMemoryProject(vault.root, cwd);
   if (!project) return [];
   const notes: RecallNote[] = [];
+  const replaced = replacedLessons(project.lessons);
   for (const item of project.lessons) {
+    if (replaced.has(item.id)) continue;
     const last = item.decisions.at(-1);
     if (last?.status === 'approved')
       notes.push({

@@ -85,6 +85,7 @@ function LessonRow({
       ...(editing ? { lesson: editing.text } : {}),
     });
   const last = item.decisions.at(-1);
+  const prior = project.lessons.find((l) => l.id === item.replaces?.id);
   return (
     <article className="border-edge border-b py-5 text-sm wrap-anywhere">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink/75">
@@ -100,9 +101,19 @@ function LessonRow({
             year: 'numeric',
           })}
         </time>
-        {last && <span className="capitalize">· {last.status}</span>}
+        {last && <span className="capitalize">· {item.status}</span>}
       </div>
       <h2 className="mt-2 text-lg font-semibold">{item.title}</h2>
+      {item.replacedBy && <p className="mt-2 text-ink/75">Replaced by “{item.replacedBy}”</p>}
+      {prior && (
+        <details className="mt-2 text-ink/75">
+          <summary className="cursor-pointer">
+            {item.replaces?.kind === 'enhance' ? 'Expands' : 'Replaces'} “{prior.title}”{' '}
+            {item.status === 'pending' && 'on approval'}
+          </summary>
+          <p className="mt-2 whitespace-pre-wrap">{prior.text}</p>
+        </details>
+      )}
       {editing ? (
         <textarea
           ref={field}
@@ -137,7 +148,7 @@ function LessonRow({
       )}
       {stale && <p role="alert">This lesson changed. Cancel and review the latest version.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {item.status === 'pending' ? (
+        {item.replacedBy ? null : item.status === 'pending' ? (
           <>
             <button
               type="button"

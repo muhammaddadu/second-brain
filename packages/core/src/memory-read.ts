@@ -24,6 +24,7 @@ export interface ProjectLesson extends LessonProposal {
   id: string;
   created: string;
   decisions: LessonDecision[];
+  replaces?: { id: string; revision: string; kind: 'enhance' | 'supersede' };
 }
 
 export interface MemoryProject {
@@ -98,6 +99,16 @@ function validLesson(value: unknown): value is ProjectLesson {
     evidence: value.evidence,
     source: value.source,
   });
+  const link = value.replaces;
+  if (
+    link !== undefined &&
+    (!record(link) ||
+      typeof link.id !== 'string' ||
+      typeof link.revision !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(link.revision) ||
+      (link.kind !== 'enhance' && link.kind !== 'supersede'))
+  )
+    return false;
   let previous: LessonStatus = 'pending';
   for (const decision of value.decisions) {
     if (!record(decision) || !timestamp(decision.at)) return false;
@@ -132,8 +143,12 @@ function validStore(value: unknown): value is AgentMemory {
     )
       return false;
     roots.add(project.root);
-    for (const item of project.lessons) {
+    // Proposals are prepended. A link must point to an older lesson in this project.
+    const older = new Set<string>();
+    for (const item of [...project.lessons].reverse()) {
       if (!validLesson(item) || ids.has(item.id)) return false;
+      if (item.replaces && !older.has(item.replaces.id)) return false;
+      older.add(item.id);
       ids.add(item.id);
     }
   }

@@ -27,7 +27,7 @@ import { AGENT_GUIDE_FILE, noteDisplayName, RULES_FILE } from './paths.js';
  * `AGENTS.md`/`RULES.md`, which the agent is told to read.
  */
 export const LESSON_GUIDANCE =
-  'For a verified project correction, follow the owner’s rules and use propose_memory or brain memory propose with the absolute working directory, a title, a reusable lesson, brief evidence and a source reference. Leave approval to the owner. Omit secrets and transcripts. Never duplicate a proposal in ordinary notes or bypass disabled memory.';
+  'For a verified project correction, follow the owner’s rules and use propose_memory or brain memory propose with the absolute working directory, a title, a reusable lesson, brief evidence and a source reference. A similar match creates no proposal. For a verified change, resubmit complete guidance with enhance (add detail) or supersede (replace) and the approved match reference. Use distinct only for an unrelated match. Leave approval to the owner. Omit secrets and transcripts. Never duplicate a proposal in ordinary notes or bypass disabled memory.';
 
 export const MCP_INSTRUCTIONS = `This is the owner's Second Brain — a durable vault of their notes, decisions, and context. It is not a scratchpad for this session; it is the record that outlives it.
 

@@ -13,6 +13,7 @@ export {
 export {
   type MemoryInbox,
   memoryInbox,
+  type ProposalOptions,
   proposeLesson,
   type ReviewLesson,
   recallLessons,

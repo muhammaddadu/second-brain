@@ -89,7 +89,19 @@ brain memory propose --project "$PWD" --title "SQLite migration checks" \
 brain memory recall --project "$PWD" --query "SQLite migration checks"
 ```
 
-The MCP equivalents are `propose_memory(project, title, lesson, evidence, source)` and `recall_memory(project, query)`. The proposal returns a JSON object with `id` and `created`. A replay returns the existing ID. Recall returns an array of matching approved excerpts with a lesson reference and term count. The owner makes decisions in the desktop app. Pending suggestions stay out of all agent results. Never work around a paused project by filing proposals as notes.
+The MCP equivalents are `propose_memory(project, title, lesson, evidence, source)` and `recall_memory(project, query)`. The proposal returns a JSON object with `id` and `created`. A replay returns the existing ID. Recall returns an array of matching approved excerpts with a lesson reference and term count. The owner makes decisions in the desktop app. Pending text stays out of agent results. Never work around a paused project by filing proposals as notes.
+
+### Updating a lesson (0.4.1)
+
+Reuse a stable title. Exact repeats return the existing ID without changing history. The same title or substantial word overlap returns `match: "similar"`, a status and a revision-bound `reference` without adding a row. Only approved matches include current guidance. Compare the meaning yourself. A shared vocabulary can hide opposing instructions, and different wording can escape detection.
+
+- Skip equivalent guidance. Leave pending, rejected and retired decisions with the owner.
+- To expand an approved lesson, repeat the proposal with `--enhance REF`. Keep the parts that still apply. Use `--supersede REF` for obsolete guidance. Provide the complete replacement and evidence in either case.
+- For an unrelated topic that triggered a match, use `--distinct REF`. MCP accepts the same optional fields without dashes. Use only one field and the reference returned by the match.
+
+The owner can compare the earlier text before deciding. Approval retires the previous version in the same write. Rejection leaves it unchanged. Refresh a stale reference by checking the match again. Use matching versions of the app, CLI and MCP server. Older clients do not understand replacement links.
+
+### Recall and capture
 
 **Recall** uses the nearest registered directory. A nested Git repository or a paused project blocks inheritance. With a missing working directory, prompt hooks omit lessons. Explicit recall defaults to 75% key-term overlap. Automatic recall needs an existing prompt hook with matching enabled and uses the selected threshold. Approved lessons come first and share the four-excerpt, 1,800-character budget with ordinary vault-wide notes. Only the title, approved text, reference and match count enter the agent context. The connected agent may share those with its provider. Retiring a lesson or pausing a project stops future recall. It cannot retract prior prompts.
 

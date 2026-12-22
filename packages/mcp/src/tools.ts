@@ -77,15 +77,33 @@ export const VAULT_TOOLS: VaultTool[] = [
       lesson: z.string(),
       source: z.string(),
       evidence: z.string(),
+      enhance: z
+        .string()
+        .optional()
+        .describe('Approved match reference to expand with complete updated guidance.'),
+      supersede: z
+        .string()
+        .optional()
+        .describe('Approved match reference for obsolete guidance to replace.'),
+      distinct: z.string().optional().describe('Reference of a confirmed unrelated match.'),
     },
     handler: async (vault, args) =>
       JSON.stringify(
-        await proposeLesson(vault, String(args.project), {
-          title: String(args.title),
-          lesson: String(args.lesson),
-          source: String(args.source),
-          evidence: String(args.evidence),
-        }),
+        await proposeLesson(
+          vault,
+          String(args.project),
+          {
+            title: String(args.title),
+            lesson: String(args.lesson),
+            source: String(args.source),
+            evidence: String(args.evidence),
+          },
+          {
+            enhance: typeof args.enhance === 'string' ? args.enhance : undefined,
+            supersede: typeof args.supersede === 'string' ? args.supersede : undefined,
+            distinct: typeof args.distinct === 'string' ? args.distinct : undefined,
+          },
+        ),
       ),
   },
   {

@@ -18,6 +18,11 @@ The baseline is the existing vault-wide search and direct note capture. An ordin
 - [x] The live agent can propose a verified correction through existing capture hooks. No new model service or background recording.
 - [x] An Electron journey exercises submission, review and reuse with synthetic projects. Regression tests exercise project separation and revocation.
 
+## Lesson revisions (0.4.1)
+
+- [x] Detect exact replay across edits and flag possible overlaps within the project without disclosing private drafts.
+- [x] Propose an enhancement or replacement against a specific approval, retain the earlier decision on rejection and suppress superseded guidance after approval.
+
 ## Evaluation and follow-ups
 
 The core test exercised 20 synthetic project sessions with the same query. All ten approved projects returned their own result. The other ten returned nothing. Replaying all proposals created zero duplicates. The [Electron test](../../../apps/desktop/e2e/memory.spec.ts) exercises the CLI, a live desktop review and a fresh prompt hook. See the [agent guide](../../guides/agent-integration.md#project-memory) for a manual run.

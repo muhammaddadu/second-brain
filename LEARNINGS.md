@@ -226,3 +226,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The desktop type check could not name the inferred return type of the memory hook without reaching into a private core module.
 **Why:** Inferring an exported React hook from mapped review data exposed an internal decision type across the package boundary.
 **Fix / Correct approach:** Annotate the hook with the exported `MemoryInbox` contract. Rebuild core before type checking its consumers.
+
+## Check what a standalone memory helper loads (2026-12-22)
+
+**What went wrong:** The first local bundle for the Codex memory helper was 21 MB.
+**Why:** Bundling the vault module for two functions pulled in the note format and editor dependencies.
+**Fix / Correct approach:** Reuse the installed desktop runtime’s vault module at that boundary. The standalone memory logic was about 24 KB. Verify proposal, approval and recall together in a scratch vault using the installed runtime.
