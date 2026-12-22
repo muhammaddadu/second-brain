@@ -2,8 +2,8 @@
  * Ambient hook runtime (E13, [ADR 0014]): decide what a hook invocation should emit.
  *
  * **This module must stay cheap to load.** A hook runs on the client's schedule, several times a
- * session, and its startup cost is paid on the owner's latency. It therefore imports only `node:fs`,
- * `node:path`, and the pure ambient modules — never the vault/search layers, which pull in WASM
+ * session, and its startup cost is paid on the owner's latency. It therefore uses only Node built-ins
+ * and lightweight ambient modules — never the vault/search layers, which pull in WASM
  * SQLite and BlockNote's converter ([ADR 0014] → Decision, sub-decision 1). `packages/core`'s barrel
  * pulls both, so a hook entrypoint must import this module by subpath, and the guard test in
  * `ambient-runtime.test.ts` fails if that ever regresses.
@@ -20,9 +20,10 @@
 import type { FileHandle } from 'node:fs/promises';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { captureDirective, sessionStartContext } from './ambient.js';
+import { captureDirective, LESSON_GUIDANCE, sessionStartContext } from './ambient.js';
 import type { HookEvent, HookOutcome } from './hooks.js';
 import { NO_OUTCOME } from './hooks.js';
+import { activeMemoryProject } from './memory-read.js';
 import { BRAIN_DIR, RULES_FILE, VAULT_MARKER_FILE } from './paths.js';
 import { isWorthCapturing, renderSkeleton, sessionSkeleton } from './transcript.js';
 
@@ -45,6 +46,7 @@ const TRANSCRIPT_TAIL_BYTES = 4_000_000;
 
 /** The filesystem reads the runtime needs, injectable so tests need no real vault. */
 export interface AmbientDeps {
+  memoryEnabled: (root: string, cwd: string | undefined) => Promise<boolean>;
   /** Resolve file text, or `null` when it does not exist / cannot be read. */
   readText: (absPath: string) => Promise<string | null>;
   /**
@@ -88,6 +90,7 @@ export async function readTailOrNull(absPath: string, maxBytes: number): Promise
 }
 
 export const nodeAmbientDeps: AmbientDeps = {
+  memoryEnabled: async (root, cwd) => !!(await activeMemoryProject(root, cwd)),
   readText: readTextOrNull,
   readTail: readTailOrNull,
 };
@@ -204,7 +207,14 @@ export async function decideHookOutcome(
       if (!raw) return NO_OUTCOME;
       const skeleton = sessionSkeleton(raw);
       if (!isWorthCapturing(skeleton)) return NO_OUTCOME;
-      return { effect: 'block', reason: captureDirective(rules, renderSkeleton(skeleton)) };
+      const project = await deps.memoryEnabled(vaultRoot, event.cwd).catch(() => false);
+      const directive = captureDirective(rules, renderSkeleton(skeleton));
+      return {
+        effect: 'block',
+        reason: project
+          ? `${directive}\n\nProject lessons are enabled. ${LESSON_GUIDANCE}`
+          : directive,
+      };
     }
 
     // `user-prompt` is recall, which needs the search index and so is handled by the surface that

@@ -26,11 +26,13 @@ import {
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
+  proposeLesson,
   readDrawing,
   readNoteSnapshot,
   readNoteText,
   readRules,
   rebuildIndex,
+  recallLessons,
   recallRelated,
   searchProvider,
   searchVault,
@@ -58,6 +60,8 @@ Commands:
   tree | list                 Print the folder/note tree
   read <path>                 Show a note (title + text)
   search <query> [--limit N]  Search with the desktop model or BRAIN_EMBED
+  memory propose --project <absolute-directory> --title TEXT --lesson TEXT --source TEXT --evidence TEXT
+  memory recall --project <absolute-directory> --query TEXT
   recall <path> [--hops N] [--kinds link,tag,semantic,both] [--limit N]
                               Related notes via the knowledge graph (multi-hop)
   create <path> [--title T] [--tags a,b] [--content "markdown"]
@@ -117,6 +121,25 @@ async function cmdSearch(vault: Vault, args: ParsedArgs, io: Io): Promise<number
   if (boolFlag(args, 'json')) io.out(JSON.stringify(hits, null, 2));
   else if (!hits.length) io.out('No matches.');
   else for (const h of hits) io.out(`${h.title}  (${h.path})\n  ${h.snippet}`);
+  return 0;
+}
+
+async function cmdMemory(vault: Vault, args: ParsedArgs, io: Io): Promise<number> {
+  const project = stringFlag(args, 'project');
+  if (!project) return fail(io, 'Specify --project with the absolute working directory.');
+  if (args.positionals[1] === 'propose') {
+    const result = await proposeLesson(vault, project, {
+      title: stringFlag(args, 'title') ?? '',
+      lesson: stringFlag(args, 'lesson') ?? '',
+      source: stringFlag(args, 'source') ?? '',
+      evidence: stringFlag(args, 'evidence') ?? '',
+    });
+    io.out(JSON.stringify(result));
+  } else if (args.positionals[1] === 'recall') {
+    const query = stringFlag(args, 'query');
+    if (!query?.trim()) return fail(io, 'Specify --query to find approved lessons.');
+    io.out(JSON.stringify(await recallLessons(vault, project, query)));
+  } else return fail(io, 'Use memory propose or memory recall.');
   return 0;
 }
 
@@ -356,6 +379,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return await cmdRead(vault, args, io);
       case 'search':
         return await cmdSearch(vault, args, io);
+      case 'memory':
+        return await cmdMemory(vault, args, io);
       case 'recall':
         return await cmdRecall(vault, args, io);
       case 'create':

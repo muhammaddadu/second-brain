@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initVault, openVault, readNote } from '@brain/core';
+import { initVault, openVault, readNote, setMemoryProject } from '@brain/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Io, run } from './run.js';
 
@@ -28,6 +28,30 @@ describe('brain CLI (in-process)', () => {
     const code = await run([...argv, '--vault', root], c.io);
     return { code, out: c.out, err: c.err };
   }
+
+  it('offers agents only proposal and approved recall for enabled projects', async () => {
+    await setMemoryProject(openVault(root), root, true);
+    const project = ['--project', root];
+    const result = await brain(
+      'memory',
+      'propose',
+      ...project,
+      '--title',
+      'Orchid routing',
+      '--lesson',
+      'Prefer endpoint aliases.',
+      '--evidence',
+      'unit test',
+      '--source',
+      'review',
+    );
+    expect(result.code).toBe(0);
+    expect(result.out[0]).toContain('"created":true');
+    expect((await brain('memory', 'approve', ...project)).code).toBe(1);
+    expect((await brain('memory', 'recall', ...project, '--query', 'orchid routing')).out).toEqual([
+      '[]',
+    ]);
+  });
 
   it('errors clearly without a vault', async () => {
     const c = capture();

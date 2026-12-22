@@ -11,6 +11,15 @@ export {
   syncAgentGuide,
 } from './agent-guide.js';
 export {
+  type MemoryInbox,
+  memoryInbox,
+  proposeLesson,
+  type ReviewLesson,
+  recallLessons,
+  reviewLesson,
+  setMemoryProject,
+} from './agent-memory.js';
+export {
   captureDirective,
   DEFAULT_RECALL_BUDGET,
   isRecallWorthwhile,
@@ -131,6 +140,7 @@ export {
   serializeMarkdownNote,
   unwrapHardBreaks,
 } from './markdown-note.js';
+export type { LessonProposal, LessonStatus } from './memory-read.js';
 export {
   type NoteFormat,
   type NoteText,
@@ -139,6 +149,7 @@ export {
 } from './note-format.js';
 export {
   AGENT_GUIDE_FILE,
+  AGENT_MEMORY_FILE,
   BRAIN_DIR,
   DATABASE_FILE,
   DEFAULT_NOTE_FORMAT,
@@ -267,7 +278,6 @@ export {
   setDefaultNoteFormat,
   type VaultMarker,
 } from './vault-init.js';
-
 export { searchProvider, searchVault } from './vault-search.js';
 export {
   type VaultChange,

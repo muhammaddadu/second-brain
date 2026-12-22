@@ -109,8 +109,8 @@ export function AgentConnections() {
       <h3 className="font-semibold text-sm">Share your rules with coding agents</h3>
       <p className="text-ink/75 text-xs leading-relaxed my-2">
         Each new session gets this vault’s saved rules, even in other projects. Your agent may send
-        them to its AI provider. You can also share up to four matching excerpts per prompt. You
-        don’t need to install the command line.
+        them to its AI provider. Matching modes share up to four excerpts per prompt from vault
+        notes and approved lessons for the current project. Rules only leaves out both.
       </p>
       {connections.map((c) => (
         <AgentRow key={c.client} initial={c} />

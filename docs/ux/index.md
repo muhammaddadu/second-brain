@@ -18,6 +18,12 @@ The vault is the app's org/tenant: **chosen once, then remembered and reopened a
 
 **What makes a folder a vault:** the presence of a `.brain/vault.json` marker ([data-model](../architecture/data-model.md)). Creating or opening a folder writes it; recent entries are validated against it, so stale/deleted paths silently drop off (and the most-recent still-valid vault is what auto-opens). An explicit `BRAIN_VAULT` env var overrides everything (dev/tests); `BRAIN_NO_VIBRANCY` forces the opaque, non-translucent look.
 
+## Agent memory (E14)
+
+The sidebar shows the number of proposals waiting for a decision. **Agent memory** opens a single column in the reading pane, with the same type, spacing and theme as Settings. The first visit explains project access and where the records live before opening a native folder picker. The inbox puts each suggested lesson beside its project, date, evidence and source. **Edit** focuses the text field. **Save and approve** retains the original in review history. Approved lessons can be retired. Rejected and retired entries can return to the inbox. Pausing a project keeps its history.
+
+The Electron journey uses a scratch project and covers the review controls, light and compact dark layouts, keyboard focus, updates from the CLI and a new agent prompt. The introduction stays on one line at standard width. The primary action and evidence labels use the ink token to keep contrast across themes.
+
 ## Layout
 
 Two panels plus a global search overlay (ASCII wireframe — permitted exception to the Mermaid rule):

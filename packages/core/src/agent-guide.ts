@@ -9,11 +9,16 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWriteFile } from './atomic.js';
-import { AGENT_GUIDE_FILE, DEFAULT_NOTE_FORMAT, type NoteFormatId } from './paths.js';
+import {
+  AGENT_GUIDE_FILE,
+  AGENT_MEMORY_FILE,
+  DEFAULT_NOTE_FORMAT,
+  type NoteFormatId,
+} from './paths.js';
 import type { Vault } from './vault.js';
 
 /** Bump when the guide body changes so existing (unmodified) vault copies auto-refresh. */
-export const AGENT_GUIDE_VERSION = 4;
+export const AGENT_GUIDE_VERSION = 5;
 
 const MARKER = /<!-- second-brain:agent-guide v(\d+) managed:([a-f0-9]+) -->/;
 
@@ -134,6 +139,7 @@ ${chapter.fileTypeRow}
 | \`database.json\` | Marks its folder as a **database**; holds the typed column schema + views (see Databases). |
 | \`RULES.md\` | The owner's conventions — **read and follow it** before writing. |
 | \`AGENTS.md\` | This guide. Not a note. |
+| \`${AGENT_MEMORY_FILE}\` | Private project review history. Leave this file to the app. In enabled projects, use \`propose_memory\` or \`brain memory propose\` for verified lessons and \`recall_memory\` or \`brain memory recall\` for approved guidance. |
 | \`.order.json\` | Optional per-folder manual sort order (JSON array of child names). Safe to ignore. |
 | \`.brain/\` | Reserved app state (vault marker, trash, derived search index). **Never read or write inside it.** |
 

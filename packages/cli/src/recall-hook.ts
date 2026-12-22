@@ -3,7 +3,7 @@
  * search index, which is why it lives in its own module: `run-hook.ts` reaches it via a **dynamic**
  * import, so a `session-start` or `stop` invocation never loads SQLite at all.
  *
- * Reuses E4's hybrid search and nothing else: there is no second retrieval path. The bounding and
+ * Combines E4 hybrid results with locally matched, approved project lessons. The bounding and
  * wording of what gets injected are core's ({@link recallContext}), so this module is only I/O.
  *
  * [ADR 0014]: ../../../docs/adr/0014-ambient-capture-and-recall-via-agent-client-hooks.md
@@ -20,6 +20,7 @@ import {
   type RecallBudget,
   type RecallNote,
   recallContext,
+  recallLessons,
   recallQueries,
   SNIPPET_CLOSE,
   SNIPPET_OPEN,
@@ -49,14 +50,20 @@ export async function recallForPrompt(
   env: NodeJS.ProcessEnv,
   budget: RecallBudget = DEFAULT_RECALL_BUDGET,
   minimum = 75,
+  cwd?: string,
 ): Promise<string | null> {
   // Whether the prompt is worth searching is core's rule (isRecallWorthwhile); the caller gates on
   // it before importing this module, and it is re-checked here so a direct caller cannot bypass it.
   if (!isRecallWorthwhile(prompt)) return null;
 
+  const vault = await loadVault(vaultRoot).catch(() => null);
+  if (!vault) return null;
+  const contextWithLessons = async (notes: RecallNote[]) => {
+    const lessons = await recallLessons(vault, cwd, prompt, minimum).catch(() => []);
+    return recallContext([...lessons, ...notes], budget);
+  };
   let index: ReturnType<typeof openSearchIndex> | null = null;
   try {
-    const vault = await loadVault(vaultRoot);
     index = openSearchIndex(indexPath(vault));
     // Keep the index current — but throttled. A no-op syncIndex costs ~110 ms on a 1000-note vault
     // against ~6 ms for the search, and this runs before the owner's prompt reaches the agent. Skipping
@@ -85,12 +92,13 @@ export async function recallForPrompt(
         const live = await hashNote(vault, note.path).catch(() => null);
         if (live && live === index.storedHash(note.path)) fresh.push(note);
       }
-      const context = recallContext(fresh, budget);
+      const context = fresh.length ? await contextWithLessons(fresh) : null;
       if (context) return context;
     }
-    return null;
+    return contextWithLessons([]);
   } catch {
-    return null;
+    // A broken search index must not disable local project lessons.
+    return contextWithLessons([]);
   } finally {
     index?.close();
   }

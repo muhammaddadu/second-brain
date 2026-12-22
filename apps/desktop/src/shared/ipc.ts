@@ -12,6 +12,7 @@ import type {
   EmbeddingSettings,
   GraphData,
   ImportResult,
+  MemoryInbox,
   NoteFormatId,
   NoteRef,
   PropertyType,
@@ -20,6 +21,7 @@ import type {
   RecallRelatedOptions,
   RecallResult,
   RepairResult,
+  ReviewLesson,
   SearchHit,
   TestResult,
   TreeNode,
@@ -72,6 +74,10 @@ export const IPC = {
   appleStatus: 'apple:status',
   summarise: 'apple:summarise',
   indexUpdated: 'vault:index-updated',
+  memoryInbox: 'vault:memory-inbox',
+  addMemoryProject: 'vault:add-memory-project',
+  setMemoryEnabled: 'vault:set-memory-enabled',
+  reviewLesson: 'vault:review-lesson',
   graph: 'vault:graph',
   recall: 'vault:recall',
   resolveLink: 'vault:resolve-link',
@@ -372,6 +378,10 @@ export interface VaultApi {
   summarise(hits: SearchHit[]): Promise<string | null>;
   keywordSearch(query: string, limit?: number): Promise<{ hits: SearchHit[]; semantic: boolean }>;
   onIndexUpdated(listener: () => void): () => void;
+  memoryInbox(root: string): Promise<MemoryInbox>;
+  addMemoryProject(root: string): Promise<string | null>;
+  setMemoryEnabled(root: string, project: string, enabled: boolean): Promise<void>;
+  reviewLesson(root: string, project: string, review: ReviewLesson): Promise<void>;
   /** The knowledge graph derived from the index — notes as nodes, tag + semantic + link edges. */
   graph(threshold?: number): Promise<GraphData>;
   /**

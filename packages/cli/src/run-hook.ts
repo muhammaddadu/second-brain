@@ -225,6 +225,7 @@ export async function runHook(argv: string[], io: HookIo): Promise<number> {
         env,
         undefined,
         Number(flag(argv, 'min-match') ?? 75),
+        parsed.cwd,
       );
       if (context) outcome = { effect: 'inject', context };
     }

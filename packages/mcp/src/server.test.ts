@@ -11,8 +11,11 @@ import {
   initVault,
   MCP_INSTRUCTIONS,
   markdownToBlocks,
+  memoryInbox,
   openVault,
   readNote,
+  reviewLesson,
+  setMemoryProject,
   TRASH_DIRNAME,
   updateNoteBlocks,
   writeRules,
@@ -103,12 +106,36 @@ it('lists every registered tool', async () => {
     'get_rules',
     'list_tree',
     'move_note',
+    'propose_memory',
     'read_note',
     'recall',
+    'recall_memory',
     'search',
     'trash_note',
     'update_note',
   ]);
+});
+
+it('allows proposal and recall only after desktop review, separate from note search', async () => {
+  const vault = openVault(root);
+  const project = await setMemoryProject(vault, root, true);
+  const args = {
+    project,
+    title: 'Orchid routing',
+    lesson: 'Prefer endpoint aliases.',
+    source: 'fixture',
+    evidence: 'private result',
+  };
+  await call('propose_memory', { ...args, status: 'approved' });
+  const query = { project, query: args.title };
+  expect(await call('recall_memory', query)).toBe('[]');
+  expect(await call('search', { query: 'Orchid' })).not.toContain('Orchid routing');
+  const item = (await memoryInbox(vault))[0]?.lessons[0];
+  if (!item) throw new Error('Missing proposal');
+  await reviewLesson(vault, project, { id: item.id, revision: item.revision, status: 'approved' });
+  const result = await call('recall_memory', query);
+  expect(result).toContain(args.lesson);
+  expect(result).not.toContain(args.evidence);
 });
 
 it('recall returns shared-tag neighbours from a seed note', async () => {

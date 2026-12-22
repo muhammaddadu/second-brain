@@ -7,6 +7,7 @@
  *
  * Grammar (the part after the scheme):
  *   settings
+ *   memory
  *   graph                      → the knowledge-graph view
  *   note                       → the "no note selected" state
  *   note/<uri-encoded path>    → open a specific note
@@ -15,6 +16,7 @@
 export type Route =
   | { name: 'note'; path: string | null }
   | { name: 'settings' }
+  | { name: 'memory' }
   | { name: 'graph' }
   | { name: 'database'; path: string };
 
@@ -26,6 +28,7 @@ export const DEFAULT_ROUTE: Route = { name: 'note', path: null };
 /** Serialize a route to its URL path (no scheme), e.g. `note/Journal%2Fa.note.json`. */
 export function routeToUrl(route: Route): string {
   if (route.name === 'settings') return 'settings';
+  if (route.name === 'memory') return 'memory';
   if (route.name === 'graph') return 'graph';
   if (route.name === 'database') return `database/${encodeURIComponent(route.path)}`;
   return route.path ? `note/${encodeURIComponent(route.path)}` : 'note';
@@ -39,6 +42,7 @@ export function routeFromUrl(url: string): Route {
     .replace(new RegExp(`^${APP_SCHEME}:`), '')
     .replace(/^\/+/, '');
   if (trimmed === 'settings') return { name: 'settings' };
+  if (trimmed === 'memory') return { name: 'memory' };
   if (trimmed === 'graph') return { name: 'graph' };
   if (trimmed === '' || trimmed === 'note') return { name: 'note', path: null };
   const dbMatch = /^database\/(.+)$/.exec(trimmed);

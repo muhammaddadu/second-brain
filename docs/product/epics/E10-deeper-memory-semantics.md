@@ -12,6 +12,7 @@ Shipped epics (E0–E9) already deliver a local vault with agent read/write (MCP
 
 | Theme | Decision | Where |
 |-------|----------|--------|
+| Reviewed project lessons | **Active → [E14](E14-local-agent-memory.md)**. General note status remains a separate proposal. |
 | Explicit multi-hop recall | **Accepted → shipped** | [E11 — Multi-hop recall](E11-multi-hop-recall.md) |
 | Structured day-capture pipelines | **Accepted → scheduled** (reshaped: hook-driven ambient capture, not in-app connectors) | [E13 — Ambient capture & recall](E13-ambient-capture-and-recall.md) |
 

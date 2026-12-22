@@ -5,10 +5,11 @@
  * the renderer holds only UI state. A watcher subscription refreshes the tree live (E3).
  */
 import type { TreeNode } from '@brain/core';
-import { isDrawing, isNoteFile } from '@brain/core/paths';
+import { AGENT_MEMORY_FILE, isDrawing, isNoteFile } from '@brain/core/paths';
 import {
   ChevronLeft,
   ChevronRight,
+  Inbox,
   Loader2,
   Network,
   Search,
@@ -20,6 +21,7 @@ import { DEFAULT_ROUTE, type Route, routeFromUrl } from '../../shared/route';
 import { EditorTheme, useAppearance } from './appearance';
 import { DatabaseView } from './database/DatabaseView';
 import { NoteView } from './editor/NoteView';
+import { MemoryPage, useMemory } from './MemoryPage';
 import { GraphView } from './search/GraphView';
 import { SearchPalette } from './search/SearchPalette';
 import { SettingsPage } from './settings/SettingsPage';
@@ -146,11 +148,13 @@ function Workspace({
     }
   }, []);
 
+  const memory = useMemory(info.root);
   const undoMgr = useUndo(() => void refreshTree());
 
   useEffect(() => {
     void refreshTree();
     const unsubscribeChange = window.vault.onVaultChange(({ type, path }) => {
+      if (path === AGENT_MEMORY_FILE) return;
       // A content-only save cannot change the filename tree.
       if (type === 'change' && (isNoteFile(path) || isDrawing(path))) return;
       if (debounce.current) clearTimeout(debounce.current);
@@ -287,6 +291,20 @@ function Workspace({
           </div>
           <button
             type="button"
+            onClick={() => navigate({ name: 'memory' })}
+            aria-current={route.name === 'memory'}
+            className={`border-edge flex items-center gap-2 border-t px-3 py-2 text-left text-sm ${route.name === 'memory' ? 'bg-accent/10 text-ink' : 'text-muted hover:bg-edge/50 hover:text-ink'}`}
+          >
+            <Inbox size={15} strokeWidth={1.75} aria-hidden />
+            Agent memory
+            {memory.pending > 0 && (
+              <span className="ml-auto rounded bg-accent/10 px-1.5 text-xs text-ink">
+                {memory.pending}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => navigate({ name: 'settings' })}
             aria-current={route.name === 'settings'}
             className={`border-edge flex items-center gap-2 border-t px-3 py-2 text-left text-sm ${
@@ -300,7 +318,9 @@ function Workspace({
           </button>
         </nav>
         <main className="content-surface scroll-stable min-w-0 flex-1 overflow-y-auto">
-          {route.name === 'settings' ? (
+          {route.name === 'memory' ? (
+            <MemoryPage memory={memory} />
+          ) : route.name === 'settings' ? (
             <SettingsPage info={info} onVaultChange={onSwitch} />
           ) : route.name === 'graph' ? (
             <GraphView onOpenNote={(path) => navigate({ name: 'note', path })} />

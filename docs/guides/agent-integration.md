@@ -2,7 +2,7 @@
 
 > **This doc owns:** how AI agents use the vault — MCP setup and tools, CLI usage, and how rules reach agents. **For what's required see** [PRD §3.5–§3.6](../product/prd.md); **for where rules are stored see** [data-model](../architecture/data-model.md).
 
-**Status:** the **filesystem surface has shipped** ([ADR 0009](../adr/0009-agent-guide-and-installable-skill.md)); the MCP server (E6) and CLI (E5) are still to come.
+The [filesystem surface](../adr/0009-agent-guide-and-installable-skill.md), MCP server, CLI and ambient hooks have shipped. [Project memory](#project-memory) is available from 0.4.0.
 
 ## Filesystem surface (shipped)
 
@@ -74,6 +74,26 @@ Read before editing. The CLI returns a top-level `baseHash` alongside the note i
 On conflict, read again and merge the intended change into the new version before retrying. Replacing just the token would throw away the other writer’s work. Use `brain convert` to change formats. Moves keep the original extension.
 
 Coordinated saves cover current desktop, CLI and MCP clients on the same local filesystem. Older clients and direct file edits bypass the lock. Core checks the file again before publishing, but an external writer can still race the final filesystem operation.
+
+## Project memory
+
+In the desktop app, open **Agent memory → Add project** and choose a specific local project folder. This grants the agent interfaces permission to submit lessons for review and find approved lessons in that project. It does not install hooks, scan the project or enable a new model. Use only trusted vaults and clients. A client supplies its own working directory, and a process with full file access could read or rewrite the review file directly. Project matching prevents accidental mixing and assumes an honest caller.
+
+Use the 0.4.0 CLI or later with `BRAIN_VAULT` set, or pass `--vault`. Run from the enabled project. A proposal should capture a verified correction, a brief observation and a reference someone can check. Exclude raw transcripts, credentials and personal data.
+
+```sh
+brain memory propose --project "$PWD" --title "SQLite migration checks" \
+  --lesson "Exercise the upgrade from the previous schema as well as a fresh install." \
+  --evidence "Only the upgrade fixture caught the missing index." \
+  --source "tests/migration.test.ts"
+brain memory recall --project "$PWD" --query "SQLite migration checks"
+```
+
+The MCP equivalents are `propose_memory(project, title, lesson, evidence, source)` and `recall_memory(project, query)`. The proposal returns a JSON object with `id` and `created`. A replay returns the existing ID. Recall returns an array of matching approved excerpts with a lesson reference and term count. The owner makes decisions in the desktop app. Pending suggestions stay out of all agent results. Never work around a paused project by filing proposals as notes.
+
+**Recall** uses the nearest registered directory. A nested Git repository or a paused project blocks inheritance. With a missing working directory, prompt hooks omit lessons. Explicit recall defaults to 75% key-term overlap. Automatic recall needs an existing prompt hook with matching enabled and uses the selected threshold. Approved lessons come first and share the four-excerpt, 1,800-character budget with ordinary vault-wide notes. Only the title, approved text, reference and match count enter the agent context. The connected agent may share those with its provider. Retiring a lesson or pausing a project stops future recall. It cannot retract prior prompts.
+
+**Capture** uses the live agent through MCP instructions or an existing capture-enabled stop hook. The agent decides whether a verified correction merits a proposal under the owner's rules. Desktop rules-only connections do not initiate capture. No new transcript archive is created. See the [storage contract](../architecture/data-model.md#agent-memory-e14).
 
 ## Connect a coding agent
 

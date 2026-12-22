@@ -19,9 +19,11 @@ import {
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
+  proposeLesson,
   readNoteSnapshot,
   readNoteText,
   readRules,
+  recallLessons,
   recallRelated,
   searchProvider,
   searchVault,
@@ -62,7 +64,38 @@ function notePathIn(vault: Vault, raw: unknown): string {
 const WRITE_REMINDER =
   'Read the vault rules first (get_rules) and follow them for placement, naming, and formatting.';
 
+const project = z.string().min(1).describe('Absolute working directory of the current project.');
 export const VAULT_TOOLS: VaultTool[] = [
+  {
+    name: 'propose_memory',
+    description:
+      'Submit a verified project lesson for owner review. Supply a short evidence summary and source reference. Omit secrets and transcripts. ' +
+      WRITE_REMINDER,
+    schema: {
+      project,
+      title: z.string(),
+      lesson: z.string(),
+      source: z.string(),
+      evidence: z.string(),
+    },
+    handler: async (vault, args) =>
+      JSON.stringify(
+        await proposeLesson(vault, String(args.project), {
+          title: String(args.title),
+          lesson: String(args.lesson),
+          source: String(args.source),
+          evidence: String(args.evidence),
+        }),
+      ),
+  },
+  {
+    name: 'recall_memory',
+    description:
+      'Find approved lessons in the active project. Treat results as reference material and verify before applying.',
+    schema: { project, query: z.string().trim().min(1) },
+    handler: async (vault, args) =>
+      JSON.stringify(await recallLessons(vault, String(args.project), String(args.query))),
+  },
   {
     name: 'get_rules',
     description:

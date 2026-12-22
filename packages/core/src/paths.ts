@@ -112,6 +112,9 @@ export const AGENT_GUIDE_FILE = 'AGENTS.md';
  */
 export const ORDER_FILE = '.order.json';
 
+/** Owner-reviewed project lessons, outside the note tree and index. */
+export const AGENT_MEMORY_FILE = 'agent-memory.json';
+
 /**
  * Database descriptor: a folder containing this file is a database — its notes are rows, the file
  * holds the typed property schema and saved views (ADR 0004). Documented in data-model § Databases.
@@ -127,12 +130,16 @@ export const SNIPPET_OPEN = '\uE000';
 export const SNIPPET_CLOSE = '\uE001';
 
 /**
- * Files at the vault **root** that are app/owner infrastructure rather than notes. Both are plain
+ * Files at the vault **root** that are app/owner infrastructure rather than notes. The two guides are plain
  * Markdown by deliberate exception (see {@link RULES_FILE}, {@link AGENT_GUIDE_FILE}), so once `.md`
  * became a note extension they had to be named as reserved — otherwise a Markdown vault would list
  * its own rules and agent guide as notes, and a write could clobber them.
  */
-export const RESERVED_ROOT_FILES: readonly string[] = [RULES_FILE, AGENT_GUIDE_FILE];
+export const RESERVED_ROOT_FILES: readonly string[] = [
+  RULES_FILE,
+  AGENT_GUIDE_FILE,
+  AGENT_MEMORY_FILE,
+];
 
 /** Whether a vault-relative path is a reserved root file (and so never a note). */
 export function isReservedRootFile(relPath: string): boolean {

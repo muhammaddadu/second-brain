@@ -82,6 +82,12 @@ const vault: VaultApi = {
     return () => ipcRenderer.removeListener(IPC.indexUpdated, handler);
   },
   search: (query, limit) => ipcRenderer.invoke(IPC.search, query, limit),
+  memoryInbox: (root) => ipcRenderer.invoke(IPC.memoryInbox, root),
+  addMemoryProject: (root) => ipcRenderer.invoke(IPC.addMemoryProject, root),
+  setMemoryEnabled: (root, project, enabled) =>
+    ipcRenderer.invoke(IPC.setMemoryEnabled, root, project, enabled),
+  reviewLesson: (root, project, review) =>
+    ipcRenderer.invoke(IPC.reviewLesson, root, project, review),
   graph: (threshold) => ipcRenderer.invoke(IPC.graph, threshold),
   recall: (path, options) => ipcRenderer.invoke(IPC.recall, path, options),
   resolveLink: (target) => ipcRenderer.invoke(IPC.resolveLink, target),

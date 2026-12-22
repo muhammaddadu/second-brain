@@ -51,6 +51,10 @@ graph TD
 - **Headless-capable.** CLI and MCP server run without the desktop app; agents work on the vault while the app is closed.
 - **Local-first.** No network calls in the default configuration ([PRD §4.1](../product/prd.md)); remote embedding providers are opt-in at the core seam.
 
+## Project lessons (E14)
+
+The desktop registers folders through a native picker and passes owner decisions to core over IPC. Agent clients can propose lessons and retrieve approved text. A lightweight reader checks the calling project at stop time without opening SQLite. Prompt-time recall combines approved lessons with fresh search hits in the existing context budget. Decisions are read directly from the [local review file](data-model.md#agent-memory-e14) on each request so the search index refresh interval cannot delay revocation.
+
 ## Concurrency
 
 The desktop app and coding agents can edit the same vault. Core writes each note to a temporary file in the same directory, flushes it, then renames it over the target. The watcher reports changes. The editor checks the content hash before saving and offers to reload or keep your version if the file has changed ([ADR 0002](../adr/0002-vault-concurrency-atomic-write-rename.md)). The search process, CLI and MCP coordinate index updates through short SQLite transactions and a rollback journal ([ADR 0015](../adr/0015-built-in-sqlite.md)).

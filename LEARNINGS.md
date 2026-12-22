@@ -220,3 +220,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** Three import and performance tests failed to find their source files under a checkout containing a space.
 **Why:** Reading a file URL’s pathname directly left the space encoded as `%20`.
 **Fix / Correct approach:** Resolve sibling sources from `import.meta.dirname` and run the suite from the actual checkout. Use `fileURLToPath` when converting a file URL.
+
+## Keep renderer types on the public core boundary (2026-12-22)
+
+**What went wrong:** The desktop type check could not name the inferred return type of the memory hook without reaching into a private core module.
+**Why:** Inferring an exported React hook from mapped review data exposed an internal decision type across the package boundary.
+**Fix / Correct approach:** Annotate the hook with the exported `MemoryInbox` contract. Rebuild core before type checking its consumers.

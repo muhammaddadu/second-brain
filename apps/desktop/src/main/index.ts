@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AGENT_MEMORY_FILE,
   addProperty,
   analyzeSpreadsheet,
   convertVault,
@@ -28,6 +29,7 @@ import {
   listDatabases,
   listRows,
   listTree,
+  memoryInbox,
   moveFolder,
   moveNote,
   NoteConflictError,
@@ -39,6 +41,7 @@ import {
   type ProviderKind,
   type RecallRelatedOptions,
   type RepairResult,
+  type ReviewLesson,
   readDatabase,
   readDrawing,
   readEditorNote,
@@ -47,10 +50,12 @@ import {
   renameNote,
   repairFrontmatter,
   restoreFromTrash,
+  reviewLesson,
   saveDrawing,
   scanLocalProviders,
   setDefaultNoteFormat,
   setFolderOrder,
+  setMemoryProject,
   setRowProperty,
   syncAgentGuide,
   trashFolder,
@@ -176,7 +181,8 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
         hash = await hashNote(vault, change.path).catch(() => undefined);
     } else {
       const name = change.path.split('/').at(-1);
-      if (name !== DATABASE_FILE && name !== ORDER_FILE) return;
+      if (change.path !== AGENT_MEMORY_FILE && name !== DATABASE_FILE && name !== ORDER_FILE)
+        return;
     }
     if (currentVault !== vault) return;
     const payload: VaultChangePayload = {
@@ -305,6 +311,33 @@ function registerHandlers(): void {
 
   ipcMain.handle(IPC.appearance, (): Appearance => currentAppearance());
 
+  function memoryVault(root: string) {
+    const vault = requireVault();
+    if (vault.root !== root) throw new Error('Vault changed. Reopen Agent memory.');
+    return vault;
+  }
+  ipcMain.handle(IPC.memoryInbox, (_event, root: string) => memoryInbox(memoryVault(root)));
+  ipcMain.handle(IPC.addMemoryProject, async (_event, root: string) => {
+    const vault = memoryVault(root);
+    const result = await dialog.showOpenDialog({
+      title: 'Enable agent memory for a project',
+      buttonLabel: 'Enable memory',
+      properties: ['openDirectory'],
+    });
+    const folder = result.filePaths[0];
+    if (result.canceled || !folder) return null;
+    if (memoryVault(root) !== vault) throw new Error('Vault changed. Choose the project again.');
+    return setMemoryProject(vault, folder, true);
+  });
+  ipcMain.handle(
+    IPC.setMemoryEnabled,
+    async (_event, root: string, project: string, enabled: boolean) => {
+      await setMemoryProject(memoryVault(root), project, enabled, { existingOnly: true });
+    },
+  );
+  ipcMain.handle(IPC.reviewLesson, (_event, root: string, project: string, review: ReviewLesson) =>
+    reviewLesson(memoryVault(root), project, review),
+  );
   ipcMain.handle(IPC.vaultInfo, (): VaultInfo => infoOf(requireVault()));
   ipcMain.handle(IPC.vaultTree, () => listTree(requireVault().root));
   ipcMain.handle(IPC.readNote, (_event, path: string) => readEditorNote(requireVault(), path));

@@ -57,7 +57,7 @@ The `brain` CLI and `brain-mcp` server live in `packages/cli` and `packages/mcp`
 
 ## Stack
 
-TypeScript throughout — Electron + React + Vite (desktop), a shared `packages/core` for all vault operations, SQLite (FTS5 + vector embeddings) for the derived index, and CLI/MCP surfaces. Built epic-by-epic (E0–E9 + E11 shipped; [E10](docs/product/epics/E10-deeper-memory-semantics.md) proposed); see [docs/product/epics](docs/product/epics/index.md).
+TypeScript throughout — Electron + React + Vite (desktop), a shared `packages/core` for all vault operations, SQLite (FTS5 + vector embeddings) for the derived index, and CLI/MCP surfaces. Version 0.4.0 introduces [self-improving, local-first agent memory](docs/product/epics/E14-local-agent-memory.md). It includes a [project review inbox and approved recall](docs/guides/agent-integration.md#project-memory). See the [epic index](docs/product/epics/index.md) for release status.
 
 ## License
 

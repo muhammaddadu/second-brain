@@ -6,7 +6,17 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { importMarkdownAsNote, initVault, openVault, writeRules } from '@brain/core';
+import {
+  AGENT_MEMORY_FILE,
+  importMarkdownAsNote,
+  initVault,
+  memoryInbox,
+  openVault,
+  proposeLesson,
+  reviewLesson,
+  setMemoryProject,
+  writeRules,
+} from '@brain/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type HookIo, runHook } from './run-hook.js';
 
@@ -327,4 +337,80 @@ describe('never breaks a session', () => {
     });
     expect(JSON.parse(stdout).decision).toBe('block');
   });
+});
+
+it('guides capture and injects only approved project text, respecting thresholds and pause', async () => {
+  const vault = openVault(root);
+  const cwd = join(root, 'lesson-project');
+  await mkdir(cwd);
+  const project = await setMemoryProject(vault, cwd, true);
+  const { stdout } = await invoke(['stop', '--client', 'claude-code'], {
+    hook_event_name: 'Stop',
+    cwd,
+    transcript_path: transcript,
+  });
+  expect(stdout).toContain('propose_memory');
+  await proposeLesson(vault, cwd, {
+    title: 'Orchid routing',
+    lesson: 'Use endpoint aliases.',
+    source: 'private source',
+    evidence: 'private output',
+  });
+  const recall = async (dir: string, minimum = 75) =>
+    (
+      await invoke(['user-prompt', '--client', 'claude-code', '--min-match', String(minimum)], {
+        hook_event_name: 'UserPromptSubmit',
+        cwd: dir,
+        user_prompt: 'orchid routing endpoint telemetry',
+      })
+    ).stdout;
+  expect(await recall(cwd)).toBe('');
+  const item = (await memoryInbox(vault))[0]?.lessons[0];
+  if (!item) throw new Error('No proposal');
+  await reviewLesson(vault, project, { id: item.id, revision: item.revision, status: 'approved' });
+  expect(await recall(root)).toBe('');
+  expect(await recall(cwd, 100)).toBe('');
+  const recalled = await recall(cwd);
+  expect(recalled).toContain('Use endpoint aliases.');
+  expect(recalled).not.toContain('private');
+  await setMemoryProject(vault, project, false);
+  expect(await recall(cwd)).toBe('');
+});
+
+it('shares one prompt budget across lessons and notes and preserves note recall on a corrupt inbox', async () => {
+  const { recallForPrompt } = await import('./recall-hook.js');
+  const dir = await mkdtemp(join(tmpdir(), 'brain-mixed-'));
+  try {
+    await initVault(dir);
+    const vault = openVault(dir);
+    const title = 'Orchid routing';
+    const project = await setMemoryProject(vault, dir, true);
+    await importMarkdownAsNote(vault, 'Guides/routing.note.json', 'Orchid routing guide', {
+      title: 'Reference guide',
+    });
+    await proposeLesson(vault, project, {
+      title,
+      lesson: 'Check aliases first.',
+      source: 'only for owner',
+      evidence: 'private fixture',
+    });
+    const item = (await memoryInbox(vault))[0]?.lessons[0];
+    if (!item) throw new Error('Missing proposal');
+    await reviewLesson(vault, project, {
+      id: item.id,
+      revision: item.revision,
+      status: 'approved',
+    });
+    const recall = (maxNotes: number) =>
+      recallForPrompt(dir, title, {}, { maxNotes, maxChars: 1800 }, 75, project);
+    expect(await recall(1)).toContain('Check aliases first.');
+    expect(await recall(1)).not.toContain('Reference guide');
+    expect(await recall(2)).toContain('Reference guide');
+    await writeFile(join(dir, AGENT_MEMORY_FILE), '{');
+    const context = await recall(2);
+    expect(context).not.toContain('Check aliases first.');
+    expect(context).toContain('Reference guide');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

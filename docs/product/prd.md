@@ -89,6 +89,10 @@ Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationa
 - **Client-portable, honestly.** Ambient operation works through each agent client's hook lifecycle, so support is per-client and each client's capability is stated rather than assumed. A client that cannot inject context reliably is documented as capture-only, not advertised as full support.
 - **Degrades to §3.5.** With no hooks installed, the vault must remain exactly as usable as it is today — ambient operation is additive, never a prerequisite.
 
+### §3.10 Local agent memory
+
+[E14](epics/E14-local-agent-memory.md) starts in 0.4.0. For each enabled project, collect short, evidenced proposals from the active agent. Only the owner may approve, edit, reject or retire a lesson through the desktop. The CLI, MCP and prompt hooks may recall matching approved lessons for that project within the normal context budget. Keep proposals out of ordinary notes, embeddings and search. Preserve file ownership, review history and offline operation. No automatic transcript archive or skill installation.
+
 ## §4 Non-functional requirements
 
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.

@@ -13,6 +13,7 @@ import { BRAIN_DIR, RULES_FILE, VAULT_MARKER_FILE } from './paths.js';
 /** An in-memory filesystem: absolute path → contents. Anything absent reads as null. */
 function fakeDeps(files: Record<string, string>): AmbientDeps {
   return {
+    memoryEnabled: async () => false,
     readText: async (p) => files[p] ?? null,
     // The tail of a small fixture is the whole fixture; readTailOrNull's windowing is tested directly.
     readTail: async (p) => files[p] ?? null,

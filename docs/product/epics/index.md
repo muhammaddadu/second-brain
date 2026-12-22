@@ -32,6 +32,7 @@ Epic IDs are stable (never renumbered); **table order is the build order**.
 | [E11](E11-multi-hop-recall.md) | Multi-hop recall | Done ✓ | E4, E6, E9 |
 | [E12](E12-markdown-vaults.md) | Markdown-powered vaults | Done ✓ | E0, E2, E3, E8 |
 | [E13](E13-ambient-capture-and-recall.md) | Ambient capture & recall | Done ✓ (capture + recall) | E4, E6, E9, E11 |
+| [E14](E14-local-agent-memory.md) | Self-improving, local-first agent memory | **First increment in 0.4.0** | E4, E6, E13 |
 | [E10](E10-deeper-memory-semantics.md) | Deeper memory semantics | **Proposed** (decide later; multi-hop → E11, capture → E13) | E4, E6, E9 if pursued |
 
 > **E12 shipped 2026-07-28.** It makes a vault's note format a choice — Markdown-powered or JSON-powered — with per-file dispatch so an existing folder of `.md` notes opens and edits in place ([ADR 0013](../../adr/0013-per-file-note-format-markdown-vaults.md)).
@@ -68,6 +69,7 @@ graph LR
     E6 --> E13
     E9 --> E13
     E11 --> E13
+    E13 --> E14[ E14 Local agent memory ]
 ```
 
 ## Testing is first-class
@@ -78,4 +80,4 @@ E2E testing is not a final phase and not its own epic — it's a standing requir
 
 Everything in [PRD §5](../prd.md#5-out-of-scope-v1): sync, mobile, collaboration, agent permission tiers, plugins, publishing. Don't build ahead of the epics.
 
-Next epic: [E13 — Ambient capture & recall](E13-ambient-capture-and-recall.md). Proposed post-v1 ideas (not scheduled): [E10 — Deeper memory semantics](E10-deeper-memory-semantics.md).
+Version 0.4.0 introduces [E14 — Local agent memory](E14-local-agent-memory.md). Proposed post-v1 ideas (not scheduled): [E10 — Deeper memory semantics](E10-deeper-memory-semantics.md).

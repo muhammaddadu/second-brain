@@ -16,11 +16,22 @@ A vault is a plain directory the owner chooses. Its folder hierarchy **is** the 
   Projects/…/index.note.json
   AGENTS.md                      # app-maintained agent guide — the filesystem contract (ADR 0009)
   RULES.md                       # owner's vault rules — plain Markdown (deliberate exception, see Rules)
+  agent-memory.json              # optional private project lessons and owner decisions (E14)
   .brain/
     vault.json                   # marker identifying this folder as a vault (created on first open)
     index.db                     # derived SQLite index — safe to delete, rebuildable
     trash/                       # soft-deleted notes (PRD §4.2)
 ```
+
+### Agent memory (E14)
+
+The optional vault-root `agent-memory.json` is the record of project registration, proposals and decisions. Keep it in a private backup. The note tree, note export, full-text search, graph and embedding pipeline omit it. Ordinary note mutations reject this reserved name. The desktop watcher refreshes the inbox when the file changes.
+
+- The version 1 document has a `projects` array. Each project holds a canonical absolute directory `root`, an `enabled` boolean and a `lessons` array. Multiple projects can use one vault.
+- A lesson stores a UUID `id`, an ISO `created` time, `title` (120 characters), original `lesson` (900), `evidence` (600), `source` (240) and an ordered `decisions` array. All four proposal fields require nonblank text. Duplicate lesson checks ignore case and repeated whitespace within one project.
+- An empty decision log means pending. Every decision appends `{ status, lesson, at }` with the text and timestamp at that point. Pending can become approved or rejected. Approved can become retired. Rejected and retired can return to pending for a new review. Only the final approved text and title participate in matching.
+- The app verifies a revision of the whole lesson under the same writer lock used for notes. It checks for external changes before atomically replacing the file with owner-only permissions on POSIX. Corrupt data, unknown versions, symlinks and files over 4 MiB block writes. Preserve the original before repair.
+- When adding a project and the vault is in a Git working tree, core adds `/agent-memory.json` to the vault's `.gitignore` if missing. An ignore rule cannot untrack an existing file or control third-party backup software. Keep this file private.
 
 ### What counts as vault content
 

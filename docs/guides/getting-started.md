@@ -19,6 +19,10 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 All four must pass before any change is done ([AGENTS.md → Commands](../../AGENTS.md#commands)).
 
+## Try project memory in development
+
+After the build, run `BRAIN_VAULT=/absolute/path/to/a/scratch-vault pnpm dev`. Choose **Agent memory → Add project** and select a test project. From the project, use the [proposal and recall example](agent-integration.md#project-memory) with the same vault. The development CLI is `node /absolute/path/to/second-brain/packages/cli/dist/cli.js`. Approve a proposal, repeat the query, then retire it and confirm it no longer appears. Project memory requires version 0.4.0 or later.
+
 ## Dev loop
 
 - `pnpm dev` — launches the desktop app with HMR. On first run it shows the welcome screen (create a fresh vault in one click, open a folder, or reopen a recent one). To skip setup and point at a specific vault: `BRAIN_VAULT=/path/to/vault pnpm dev`.
