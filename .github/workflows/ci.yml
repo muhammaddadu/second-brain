@@ -41,6 +41,9 @@ jobs:
       - run: pnpm build # core dist for the desktop bundle
       # System libraries Electron needs to run headless on Linux.
       - run: pnpm --filter @brain/desktop exec playwright install-deps chromium
-      # Electron E2E needs a display on Linux; xvfb-run provides a virtual one.
-      - name: Desktop E2E
+      # Xvfb isolates the entire display. Map real windows inside it so Linux
+      # compositor, input and screenshot tests have an active drawing surface.
+      - name: Desktop E2E in a virtual display
+        env:
+          BRAIN_E2E_HEADED: '1'
         run: xvfb-run --auto-servernum pnpm --filter @brain/desktop test:e2e

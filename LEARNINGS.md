@@ -286,3 +286,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The default Playwright suite opened visible windows. Hiding the window in Electron still allowed brief Dock registration before the main script ran. A targeted editing test also relied on a previous test expanding its folder.
 **Why:** macOS registers the application bundle before Electron runs JavaScript. The full suite masked the implicit navigation dependency.
 **Fix / Correct approach:** Set LSUIElement on a disposable test launcher before startup and keep test windows hidden with rendering enabled. Use the shared launcher for screenshots too. Keep native Dock testing explicit. Open the folder in the editing test itself so it works in isolation.
+
+## Keep Linux CI windows mapped inside Xvfb (2026-12-23)
+
+**What went wrong:** Applying the Mac test setup to Linux CI as well left the desktop step running for over four minutes, longer than the entire previous job.
+**Why:** Xvfb already provides an isolated display. Hiding Electron windows inside it changed the rendering conditions unnecessarily. The live job did not expose per-test logs.
+**Fix / Correct approach:** Map the windows on Xvfb’s private display in CI and keep local interactive sessions hidden by default.
