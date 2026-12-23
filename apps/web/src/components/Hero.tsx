@@ -9,11 +9,11 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
   return (
     <section className="wrap hero" id="vision">
       <div className="intro">
-        <a className="release" href="#collections">
+        <a className="release" href="#replies">
           <span aria-hidden="true" className="stamp">
             ✳
           </span>
-          {release?.tag && <span className="version">{release.tag}</span>} Try Living Collections
+          {release?.tag && <span className="version">{release.tag}</span>} Preview WhatsApp replies
           <Icon name="next" />
         </a>
         <h1>
@@ -22,8 +22,8 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
           <em>linked notes.</em>
         </h1>
         <p className="intro-copy">
-          Pick the people you’re working with. Second Brain turns their WhatsApp messages or Outlook
-          email previews into linked notes on your computer.
+          Keep WhatsApp and Outlook updates in project notes on your computer. For automatic
+          WhatsApp replies, choose who gets them and approve the exact words.
         </p>
         <DownloadActions release={release} />
         <p className="systems">For Mac, Windows and Linux</p>

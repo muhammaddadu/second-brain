@@ -5,10 +5,17 @@ import { Icon } from './Nav';
 const views = [
   {
     id: 'library',
-    label: 'Collections',
-    alt: 'The Living Collections library offers People, Projects or both together, and a sample to try.',
+    label: 'Library',
+    alt: 'Living Collections offers setup with Codex, a sample and a choice of People and Projects notes.',
     description:
-      'Try People & Projects with the sample. See how Rowan’s note links to the walking guide without connecting an account.',
+      'Set up notes or WhatsApp replies in a chat with Codex or Claude Code. For notes, you can also use the library without AI.',
+  },
+  {
+    id: 'question',
+    label: 'Setup',
+    alt: 'Codex asks what to call the walking guide project after a request for WhatsApp updates every 15 minutes.',
+    description:
+      'Describe the project in your own words. Answer follow-up questions, ask for changes and choose the contacts yourself.',
   },
   {
     id: 'preview',
@@ -65,7 +72,7 @@ export function Product() {
   const [view, setView] = useState<(typeof views)[number]>(views[0]);
   const dialog = useRef<HTMLDialogElement>(null);
   const src = asset(`shots/${view.id}.webp`);
-  const collectionShot = ['library', 'preview', 'installed'].includes(view.id);
+  const collectionShot = ['library', 'question', 'preview', 'installed'].includes(view.id);
   const dimensions = collectionShot ? { width: 1160, height: 760 } : { width: 2240, height: 1400 };
   return (
     <section aria-label="Product tour" className="wrap tour" id="product">
