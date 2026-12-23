@@ -13,7 +13,7 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
           <span aria-hidden="true" className="stamp">
             ✳
           </span>
-          {release?.tag && <span className="version">{release.tag}</span>} Preview WhatsApp replies
+          {release?.tag && <span className="version">{release.tag}</span>} See replies in context
           <Icon name="next" />
         </a>
         <h1>
@@ -22,8 +22,8 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
           <em>linked notes.</em>
         </h1>
         <p className="intro-copy">
-          Keep WhatsApp and Outlook updates in project notes on your computer. For automatic
-          WhatsApp replies, choose who gets them and approve the exact words.
+          Keep WhatsApp and Outlook updates in project notes on your computer. Choose when AI can
+          reply on WhatsApp and which messages to leave for you.
         </p>
         <DownloadActions release={release} />
         <p className="systems">For Mac, Windows and Linux</p>

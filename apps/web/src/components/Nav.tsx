@@ -36,6 +36,8 @@ const paths = {
   close: 'M4 4l16 16M4 20 20 4',
   expand: 'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5',
   question: 'M21 11a9 9 0 0 1-9 9H3l2-4a9 9 0 1 1 16-5M8 10h8M8 14h4',
+  audiences:
+    'M15 20v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v2',
   library: 'M4 4v16M8 4v16M12 4v16M15 5l5 15',
   preview: 'M3 5h8M3 10h8M3 15h5M11 16l3 3 7-9',
   installed: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',

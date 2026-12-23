@@ -26,23 +26,31 @@ const questions = [
   ],
   [
     'How do I choose people for project notes?',
-    'Enter one sender yourself or select Choose people. Second Brain looks at up to 100 incoming messages from the past seven days and lists up to 30 senders. Pick up to eight per collection. Nobody else joins automatically.',
+    'Select up to eight individual senders. On WhatsApp you can also include all current direct chats, new chats only, or both. You can exclude numbers before you approve the collection. The two options that include future chats can pick up messages from strangers.',
   ],
   [
     'How much of my account can a collection see?',
-    'Second Brain uses incoming text from the WhatsApp direct chats you select, or Inbox subjects and previews from the Outlook senders you choose. The unofficial WhatsApp bridge can also sync and store other chats on this computer. Microsoft’s permission covers your whole mailbox. Only link accounts on a device you trust.',
+    'To help you choose, Second Brain can read names and numbers from all direct chats on the linked WhatsApp account. A notes collection uses incoming text from the chats you include, or Inbox subjects and previews from the Outlook senders you choose. The unofficial WhatsApp bridge can also sync and store other chats on this computer. Microsoft’s permission covers your whole mailbox. Only link accounts on a device you trust.',
   ],
   [
-    'When can an automatic reply go out?',
-    'Set up one direct chat at a time. Second Brain recognises a short list of phrases, mostly in English. Strict covers simple thanks. Cautious adds greetings. Balanced also allows acknowledgements, check-ins and simple questions about availability. You can narrow the rules further. Two AI checks must agree, but they can still misread a message. Keep sensitive conversations out of automatic replies.',
+    'Who can get an automatic reply?',
+    'You approve replies separately from notes. Pick individual WhatsApp chats or include current direct chats, future ones, or both. Exclude specific numbers before you start. If you include new chats, even an unknown number could get a reply. Group chats are out.',
+  ],
+  [
+    'Can I check each reply before it goes out?',
+    'No. You approve the rules and the sending account. The examples show the tone. AI writes each reply when a message arrives and checks it in a separate pass. Strict needs a clear match to your rules. Balanced can also answer questions using earlier messages. The checks aim to skip sensitive requests and commitments, but AI can still make mistakes.',
+  ],
+  [
+    'What does the AI see when it writes a reply?',
+    'Your provider may receive your rules, the incoming message (up to 1,500 characters) and the proposed reply. For an existing conversation it may also receive up to ten messages from the past 14 days (500 characters each), including your own writing, and up to three relevant lines from that person’s note (300 characters each). Without a recent message from you, Second Brain leaves out earlier messages and notes. Usage charges may apply.',
   ],
   [
     'How often can Second Brain reply?',
-    'The limit per person is one reply every 30 minutes and six in 24 hours. Second Brain skips messages over 20 minutes old, so longer intervals can miss messages. If delivery is uncertain, replies pause. Check WhatsApp on your phone before resuming.',
+    'Keep Second Brain running with the right vault open. The limit per person is one reply every 30 minutes and six in 24 hours. Second Brain skips messages over 20 minutes old, so longer intervals can miss messages. If delivery is uncertain, replies pause. Check WhatsApp on your phone before resuming.',
   ],
   [
     'Can I use Second Brain without AI?',
-    'Yes. You can write notes, search by keyword and collect excerpts without AI. Chat setup, automatic replies and AI summaries need Codex or Claude Code. For replies, the provider may receive your rules and up to 100 characters from each eligible message. For summaries, it may receive up to 800 characters per message during the preview and on later runs. Usage charges may apply.',
+    'Yes. You can write notes, search by keyword and collect excerpts without AI. Chat setup, automatic replies and AI summaries need Codex or Claude Code. For summaries, the provider may receive up to 800 characters per message during the preview and on later runs. Usage charges may apply.',
   ],
   [
     'Can Codex or Claude schedule note updates?',

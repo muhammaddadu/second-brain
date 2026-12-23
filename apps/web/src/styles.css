@@ -318,7 +318,7 @@ figcaption {
 .choices button {
   justify-content: center;
   gap: 8px;
-  padding: 10px clamp(8px, 1vw, 17px);
+  padding: 10px clamp(8px, 0.8vw, 13px);
   min-height: 46px;
   border-radius: 9px;
   font-weight: 560;
@@ -803,7 +803,7 @@ footer .brand {
     gap: 4px;
   }
   .choices button {
-    flex: 0 1 calc(33.333% - 4px);
+    flex: 0 1 calc(20% - 4px);
     min-width: 0;
   }
 }
@@ -839,6 +839,13 @@ footer .brand {
   footer {
     font-size: 0.905rem;
     gap: 8px 18px;
+  }
+}
+@media (max-width: 400px) {
+  .choices button {
+    flex-basis: calc(50% - 4px);
+    flex-direction: row;
+    gap: 7px;
   }
 }
 @media (max-width: 370px) {
@@ -1029,10 +1036,16 @@ footer .brand {
 }
 #replies h2 {
   margin-top: 14px;
-  max-width: 11ch;
+  max-width: 15ch;
 }
 .reply-example .levels {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 12px;
+}
+.reply-example .reply-history {
+  font-size: 1rem;
+  margin: 0 0 18px;
+  min-height: 3.12em;
 }
 .reply-example fieldset {
   min-width: 0;
@@ -1069,10 +1082,8 @@ footer .brand {
   font-size: 0.94rem;
 }
 .reply-result p {
-  font-size: 0.94rem;
   margin-top: 10px;
-}
-.reply-result p:first-of-type {
+  min-height: 2.24em;
   color: var(--accent);
   font: italic 400 clamp(1.5rem, 2.5vw, 2.3rem) / 1.12 var(--serif);
 }

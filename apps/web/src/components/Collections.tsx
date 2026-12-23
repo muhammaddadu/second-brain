@@ -108,10 +108,9 @@ export function Collections() {
         <dl>
           <dt>Choose the people</dt>
           <dd>
-            Choose up to eight senders from WhatsApp, Outlook or a local JSON feed. The collection
-            includes messages from those people even when they’re about something else. Outlook
-            needs permission to read your mailbox. The unofficial WhatsApp bridge can store other
-            chats on this computer.
+            Pick senders from WhatsApp, Outlook or a local JSON feed. On WhatsApp you can also
+            include all current direct chats, new ones as they arrive, or both. Leave out numbers
+            you want to keep private. A collection can pick up unrelated messages too.
           </dd>
           <dt>Review the notes</dt>
           <dd>

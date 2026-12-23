@@ -18,6 +18,13 @@ const views = [
       'Describe the project in your own words. Answer follow-up questions, ask for changes and choose the contacts yourself.',
   },
   {
+    id: 'audiences',
+    label: 'People',
+    alt: 'The WhatsApp setup offers individual contacts, current direct chats, new chats only, or everyone.',
+    description:
+      'Choose people by name or number. Decide whether to include future chats and check which numbers to leave out.',
+  },
+  {
     id: 'preview',
     label: 'Preview',
     alt: 'A desktop preview shows the additions to Rowan Mills’s note and the link to the Trail guide project.',
@@ -72,7 +79,9 @@ export function Product() {
   const [view, setView] = useState<(typeof views)[number]>(views[0]);
   const dialog = useRef<HTMLDialogElement>(null);
   const src = asset(`shots/${view.id}.webp`);
-  const collectionShot = ['library', 'question', 'preview', 'installed'].includes(view.id);
+  const collectionShot = ['library', 'question', 'audiences', 'preview', 'installed'].includes(
+    view.id,
+  );
   const dimensions = collectionShot ? { width: 1160, height: 760 } : { width: 2240, height: 1400 };
   return (
     <section aria-label="Product tour" className="wrap tour" id="product">
