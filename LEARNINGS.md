@@ -238,3 +238,27 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The landscape showed through the Agent memory screenshot, making the sidebar harder to read.
 **Why:** A Mac window with vibrancy enabled produced a screenshot with an alpha channel.
 **Fix / Correct approach:** Launch the production build with `BRAIN_NO_VIBRANCY=1` for tour screenshots. Check the lossless WebP for transparency and inspect it against the actual website background.
+
+## Keep bridge build output separate from the checkout (2026-12-23)
+
+**What went wrong:** The temporary executable name overlapped the upstream WhatsApp source directory on POSIX systems.
+**Why:** The directory and the extensionless binary shared the same name.
+**Fix / Correct approach:** Compile to a distinct temporary filename, check the result and then install it into the private profile. Verify the pinned source builds without launching a real linked device.
+
+## Keep collection targets through a no-op installation (2026-12-23)
+
+**What went wrong:** A reinstalled collection with no new messages lost its note paths. A later run could recreate a moved note or restore an intentionally removed link.
+**Why:** Target tracking was derived from the list of changed files.
+**Fix / Correct approach:** Resolve and persist all paths independently of planned changes. Test replay with an empty patch set, then a manual link removal and a moved target.
+
+## Refresh links when the note index changes (2026-12-23)
+
+**What went wrong:** Immediately after installation the sidebar could briefly report an empty vault and newly linked notes kept unresolved styling.
+**Why:** The tree relied on the debounced watcher and the editor decoration refresh only ran on mount.
+**Fix / Correct approach:** Refresh the tree on approval and re-run link decorations when note references arrive. Exercise actual navigation through both notes before returning to the library.
+
+## Resolve nested imports from their containing file (2026-12-23)
+
+**What went wrong:** The hook startup guard looked for collections/model.ts at the source root.
+**Why:** The import walker assumed every local file lived in a single directory.
+**Fix / Correct approach:** Resolve both sibling and parent imports from each module’s directory. Keep the positive barrel check and the lightweight hook check together.

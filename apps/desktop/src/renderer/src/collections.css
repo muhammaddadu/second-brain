@@ -1,0 +1,653 @@
+.lc {
+  --lc-rust: color-mix(in srgb, var(--accent) 62%, var(--ink));
+  --lc-quiet: color-mix(in srgb, var(--ink) 77%, var(--paper));
+  --lc-soft: color-mix(in srgb, var(--ink) 7%, transparent);
+  --lc-line: color-mix(in srgb, var(--ink) 23%, var(--paper));
+  --lc-peach: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --lc-sage: color-mix(in srgb, #849e7e 27%, var(--paper));
+  --lc-leaf: color-mix(in srgb, #779070 50%, var(--ink));
+  container: collections / inline-size;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.lc-frame {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: clamp(24px, 5cqw, 56px) clamp(20px, 5cqw, 48px) 72px;
+}
+.lc h1,
+.lc h2,
+.lc h3,
+.lc legend,
+.lc strong {
+  color: var(--ink);
+  line-height: 1.25;
+  font-weight: 610;
+}
+.lc h1,
+.lc h2,
+.lc legend,
+.lc-choice strong,
+.lc-job h3 {
+  font-family: var(--font-serif);
+  letter-spacing: -0.025em;
+}
+.lc h1 {
+  font-size: clamp(1.8rem, 4.5cqw, 2.5rem);
+  scroll-margin-top: 50px;
+}
+.lc h1:focus {
+  outline: none;
+}
+.lc-frame > .lc-row + h1 {
+  margin-top: 12px;
+}
+.lc h2,
+.lc legend {
+  font-size: 1.29rem;
+}
+.lc section,
+.lc-library {
+  margin-top: 32px;
+}
+.lc p,
+.lc small,
+.lc-disclosure {
+  color: var(--lc-quiet);
+}
+.lc p {
+  margin-top: 6px;
+}
+.lc-lede {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.lc :where(button, summary, select, input[type="checkbox"]) {
+  cursor: pointer;
+}
+.lc :where(button, select, input):disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.lc :where(button, input, select, summary, pre, [role="alert"]):focus-visible {
+  outline: 2px solid var(--lc-rust);
+  outline-offset: 3px;
+}
+.lc svg {
+  flex-shrink: 0;
+  stroke-width: 1.7;
+}
+.lc-row,
+.lc-actions,
+.lc-links,
+.lc-inline,
+.lc-qr,
+.lc-footer,
+.lc-options,
+.lc-btn,
+.lc-text,
+.lc-cta,
+.lc-hint,
+.lc-pending,
+.lc-steps,
+.lc-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lc-row,
+.lc-actions,
+.lc-links,
+.lc-qr,
+.lc-footer {
+  flex-wrap: wrap;
+}
+.lc-row,
+.lc-footer {
+  justify-content: space-between;
+}
+.lc-btn,
+.lc-text,
+.lc-cta,
+.lc-options button {
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.35;
+  min-height: 34px;
+}
+.lc-btn,
+.lc-text,
+.lc-options button {
+  justify-content: center;
+  padding: 7px 12px;
+  border-radius: 8px;
+}
+.lc-text {
+  padding-inline: 5px;
+  color: var(--lc-quiet);
+}
+.lc-btn {
+  background: var(--raised);
+  border: 1px solid var(--lc-line);
+  color: var(--ink);
+}
+.lc-primary {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 10px 16px;
+}
+.lc-end {
+  margin-left: auto;
+}
+.lc-slab p + .lc-btn {
+  margin-top: 10px;
+}
+.lc-btn:not(:disabled):hover {
+  border-color: var(--lc-rust);
+}
+.lc-primary:not(:disabled):hover {
+  opacity: 0.88;
+}
+.lc-library .lc-text {
+  color: var(--lc-rust);
+}
+.lc-choice {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 20px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  text-align: left;
+  line-height: 1.5;
+  font-size: 13px;
+  color: var(--lc-quiet);
+}
+.lc-choice:hover {
+  border-color: var(--lc-rust);
+  box-shadow: 0 3px 10px var(--lc-soft);
+}
+.lc-choice strong {
+  display: block;
+  font-size: 1.28rem;
+  margin-bottom: 6px;
+}
+.lc-choice > svg:where(:last-child) {
+  margin-left: auto;
+}
+.lc-tile {
+  display: grid;
+  place-items: center;
+  background: var(--lc-sage);
+  color: var(--lc-leaf);
+  height: 40px;
+  width: 40px;
+  flex: none;
+  border-radius: 10px;
+}
+.lc-tile-rust {
+  background: var(--lc-peach);
+  color: var(--lc-rust);
+}
+.lc-feature {
+  margin: 12px 0;
+  padding: clamp(20px, 3.5cqw, 32px);
+  width: 100%;
+  background: linear-gradient(
+    110deg,
+    var(--raised) 40%,
+    color-mix(in srgb, var(--accent) 8%, var(--surface))
+  );
+  gap: clamp(16px, 5cqw, 48px);
+  font-size: 14px;
+}
+.lc-feature strong {
+  font-size: clamp(1.44rem, 3cqw, 1.8rem);
+  margin-bottom: 9px;
+}
+.lc-feature > span {
+  max-width: 44ch;
+}
+.lc-cta {
+  margin-top: 13px;
+  color: var(--lc-rust);
+}
+.lc-art {
+  width: 39%;
+  max-width: 274px;
+  color: var(--lc-quiet);
+}
+.lc-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lc-hint {
+  align-items: flex-start;
+  font-size: 13px;
+}
+.lc .lc-hint {
+  margin-top: 14px;
+}
+.lc-hint svg {
+  margin-top: 2px;
+}
+.lc-disclosure {
+  font-size: 13px;
+  margin-top: 12px;
+}
+.lc-disclosure summary {
+  min-height: 32px;
+  padding-block: 6px;
+  font-weight: 550;
+  color: var(--ink);
+}
+.lc-frame > .lc-disclosure {
+  border-top: 1px solid var(--edge);
+  margin-top: 24px;
+  padding: 12px 0;
+}
+.lc-steps {
+  margin: 16px 0 24px;
+  list-style: none;
+  border-bottom: 1px solid var(--edge);
+  gap: clamp(14px, 4cqw, 36px);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--lc-quiet);
+}
+.lc-steps li {
+  position: relative;
+  gap: 6px;
+  padding: 0 0 12px;
+}
+.lc-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--lc-soft);
+  border-radius: 50%;
+  font-size: 12px;
+}
+.lc-steps li[aria-current] {
+  color: var(--lc-rust);
+}
+.lc-steps li[aria-current] > span {
+  background: var(--lc-rust);
+  color: var(--paper);
+}
+.lc-steps li[aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: currentColor;
+}
+.lc-form {
+  min-width: 0;
+}
+.lc-form legend {
+  margin-bottom: 14px;
+}
+.lc-options {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.lc-options button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  border: 1px solid var(--edge);
+  min-height: 38px;
+}
+.lc .lc-options button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.lc-slab,
+.lc-job,
+.lc-preview {
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 16px 20px;
+  font-size: 13px;
+  margin-top: 14px;
+}
+.lc-slab :where(.lc-inline, .lc-actions) {
+  margin-top: 12px;
+}
+.lc-slab :where(.lc-btn) {
+  background: var(--paper);
+}
+:where(.lc-slab) > .lc-field {
+  margin-bottom: 10px;
+}
+.lc-inset {
+  border-left: 2px solid var(--lc-line);
+  margin-top: 12px;
+  padding-left: 12px;
+  font-size: 13px;
+}
+.lc-inset button {
+  margin-top: 8px;
+}
+.lc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 570;
+  min-width: 0;
+}
+.lc-field small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.lc-field input,
+.lc-field select {
+  font-size: 14px;
+  font-weight: 420;
+  width: 100%;
+  background: var(--raised);
+  color: var(--ink);
+  padding: 8px 12px;
+  border: 1px solid var(--lc-line);
+  border-radius: 8px;
+  min-height: 38px;
+  line-height: 1.4;
+}
+.lc-field input[readonly] {
+  background: var(--surface);
+}
+.lc-field input::placeholder {
+  color: var(--lc-quiet);
+  opacity: 0.86;
+}
+.lc-qr {
+  gap: 20px;
+  margin-top: 16px;
+}
+.lc-qr p {
+  flex: 1 1 180px;
+}
+.lc-qr svg {
+  max-width: 100%;
+  height: auto;
+}
+.lc-code {
+  font-size: 17px;
+  letter-spacing: 0.08em;
+}
+.lc-rules {
+  margin: 20px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+}
+.lc pre {
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--surface);
+  margin-block: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 12px;
+}
+.lc-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lc-check input {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lc-rust);
+  flex-shrink: 0;
+}
+.lc-discover {
+  margin-top: 18px;
+  font-size: 13px;
+}
+.lc-contacts,
+.lc-senders {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.lc-contacts {
+  max-height: min(42vh, 380px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 4px 10px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.lc-senders li,
+.lc-contacts li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 14px;
+  color: var(--lc-quiet);
+  padding: 6px 0;
+  border-top: 1px solid var(--edge);
+}
+.lc-contacts li:first-child {
+  border-top: none;
+}
+.lc-contacts .lc-check {
+  flex: 1 1 180px;
+  align-items: center;
+  padding: 4px;
+}
+.lc-contacts strong {
+  display: block;
+}
+.lc-contacts .lc-field {
+  flex: 1 1 180px;
+  margin: 2px;
+}
+.lc-contacts .lc-field input {
+  background: var(--paper);
+}
+.lc-footer {
+  padding-top: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--edge);
+  background: var(--paper);
+}
+.lc :focus-visible {
+  scroll-margin-block: 80px;
+}
+.lc .lc-preview {
+  margin-top: 12px;
+}
+.lc-preview h3 {
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+.lc .lc-preview .lc-inline span {
+  font-weight: 600;
+  color: var(--lc-leaf);
+}
+.lc-preview p {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+  font-size: 14px;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.lc-preview small {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: var(--lc-quiet);
+}
+.lc-details code {
+  display: block;
+  margin-block: 4px;
+  font-size: 12px;
+}
+.lc-details summary {
+  color: var(--lc-quiet);
+}
+.lc-details summary:hover {
+  color: var(--ink);
+}
+.lc .lc-details {
+  margin-top: 6px;
+}
+.lc-job h3 {
+  font-size: 1.25rem;
+}
+.lc-job .lc-actions {
+  margin-top: 14px;
+}
+.lc-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--lc-leaf);
+  font-weight: 600;
+}
+.lc-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lc-state[data-muted="true"] {
+  color: var(--lc-quiet);
+}
+.lc-state[data-alert="true"],
+.lc-danger {
+  color: var(--lc-rust);
+}
+.lc-links {
+  margin-top: 14px;
+  gap: 8px;
+}
+.lc-links button {
+  text-align: left;
+  color: var(--lc-rust);
+  background: var(--paper);
+  padding-inline: 10px;
+  border: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.lc .lc-warning,
+.lc .lc-success,
+.lc .lc-pending {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 540;
+  border-radius: 8px;
+  margin: 14px 0;
+}
+.lc .lc-warning {
+  color: var(--lc-rust);
+  background: color-mix(in srgb, var(--lc-peach) 55%, var(--raised));
+}
+.lc .lc-success {
+  color: var(--lc-leaf);
+  background: color-mix(in srgb, var(--lc-sage) 52%, var(--raised));
+}
+.lc .lc-pending {
+  background: var(--surface);
+}
+.lc-text:not(:disabled):hover,
+.lc-options button:not(:disabled):hover {
+  background: var(--lc-soft);
+  color: var(--ink);
+}
+@container collections (max-width: 680px) {
+  .lc-pair .lc-choice {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .lc-pair .lc-choice > svg {
+    display: none;
+  }
+  .lc-pair .lc-choice strong {
+    font-size: 1.18rem;
+  }
+  .lc-feature {
+    gap: 8px;
+  }
+  .lc-options button {
+    flex: auto;
+    padding-inline: 8px;
+  }
+}
+@container collections (max-width: 520px) {
+  .lc-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .lc-pair .lc-choice {
+    flex-direction: row;
+    align-items: center;
+  }
+  .lc-pair .lc-choice > svg {
+    display: block;
+  }
+  .lc-feature {
+    gap: 0;
+  }
+  .lc-art {
+    width: 31%;
+  }
+  .lc-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lc-steps {
+    justify-content: space-between;
+  }
+  .lc-steps li {
+    gap: 4px;
+  }
+  .lc-frame {
+    padding-inline: 18px;
+  }
+  .lc .lc-choice {
+    padding: 16px;
+  }
+  .lc-pair .lc-field + .lc-field {
+    margin-top: 4px;
+  }
+  .lc-job,
+  .lc-slab,
+  .lc-preview {
+    padding: 14px;
+  }
+}
+@container collections (max-width: 395px) {
+  .lc-art {
+    display: none;
+  }
+  .lc-steps li > span {
+    display: none;
+  }
+}

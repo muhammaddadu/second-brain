@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   type AmbientDeps,
@@ -199,9 +199,10 @@ describe('load cost guard', () => {
       for (const match of specifiers) {
         const spec = match[1];
         if (!spec) continue;
-        // Local modules are normalised to a bare `<name>.ts` so the closure spells them one way.
-        if (spec.startsWith('./')) queue.push(spec.replace(/^\.\//, '').replace(/\.js$/, '.ts'));
-        else seen.add(spec);
+        // Resolve each import relative to its own module, including nested core directories.
+        if (spec.startsWith('./') || spec.startsWith('../')) {
+          queue.push(join(dirname(file), spec.replace(/\.js$/, '.ts')));
+        } else seen.add(spec);
       }
     }
     return seen;

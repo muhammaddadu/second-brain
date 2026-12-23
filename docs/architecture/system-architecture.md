@@ -64,3 +64,9 @@ From 0.3.4, the desktop, CLI and MCP hold a shared per-vault writer lock across 
 ## What doesn't exist here
 
 No server, no cloud, no deployment target — this is a desktop app plus local processes, which is why there is no `docs/operations/` tree. Packaging/distribution of the app is deferred until after E6 (see [epics](../product/epics/index.md)).
+
+## Living Collections (E15)
+
+The desktop main process owns credentials, dialogs and an active-vault scheduler. The renderer receives bounded contact choices, additions for owner review, status and temporary pairing codes. Account tokens never cross this IPC boundary. Core validates specs, reads selected sources, runs optional restricted CLI summarisation outside the vault and constructs guarded note patches. The desktop holds each preview in memory for ten minutes. Approval checks the job revision, active vault, rules digest and target bytes before applying those same patches under the vault write lock.
+
+An exclusive profile lock serialises runs. A 15-second wake-up services due timers and valid requests for externally scheduled jobs. A job has exactly one scheduling mode. The CLI can queue a request for a known job ID but cannot configure a connector. MCP and CLI setup links only preselect source and kind. The desktop rechecks the account and rules before importing. A changed rules file pauses updates. See [operator instructions](../guides/agent-integration.md#living-collections) and the [storage contract](data-model.md#living-collections-e15).

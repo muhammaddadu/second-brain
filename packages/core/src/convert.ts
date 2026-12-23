@@ -7,6 +7,7 @@
  * Timestamps are deliberately **not** touched: converting is a change of representation, not an edit,
  * so `updated` keeps whatever the note already had.
  */
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWriteFile } from './atomic.js';
 import { NoteExistsError } from './errors.js';
@@ -52,7 +53,8 @@ export async function convertNote(
 
   // Write the new file first, then retire the old one: a crash between the two leaves both files
   // (visible, recoverable) rather than neither.
-  await atomicWriteFile(toAbs, await noteFormat(to).serialize(note));
+  const mode = (await stat(vaultAbsolute(vault, relPath))).mode;
+  await atomicWriteFile(toAbs, await noteFormat(to).serialize(note), 'create', mode);
   const trashed = await trashNote(vault, relPath);
   return { converted: true, from: relPath, to: toRel, trashed };
 }

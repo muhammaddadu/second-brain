@@ -13,7 +13,9 @@
  *   note/<uri-encoded path>    → open a specific note
  *   database/<uri-encoded path> → open a folder as a database (table/board)
  */
+import type { Preset } from './collections';
 export type Route =
+  | { name: 'collections'; preset?: Preset }
   | { name: 'note'; path: string | null }
   | { name: 'settings' }
   | { name: 'memory' }
@@ -27,6 +29,8 @@ export const DEFAULT_ROUTE: Route = { name: 'note', path: null };
 
 /** Serialize a route to its URL path (no scheme), e.g. `note/Journal%2Fa.note.json`. */
 export function routeToUrl(route: Route): string {
+  if (route.name === 'collections')
+    return route.preset ? `collections/${route.preset.source}/${route.preset.kind}` : 'collections';
   if (route.name === 'settings') return 'settings';
   if (route.name === 'memory') return 'memory';
   if (route.name === 'graph') return 'graph';
@@ -41,6 +45,14 @@ export function routeFromUrl(url: string): Route {
     .replace(new RegExp(`^${APP_SCHEME}://`), '')
     .replace(new RegExp(`^${APP_SCHEME}:`), '')
     .replace(/^\/+/, '');
+  if (trimmed === 'collections') return { name: 'collections' };
+  const [section, source, kind] = trimmed.split('/');
+  if (
+    section === 'collections' &&
+    (source === 'outlook' || source === 'whatsapp' || source === 'file' || source === 'sample') &&
+    (kind === 'people' || kind === 'projects' || kind === 'linked')
+  )
+    return { name: 'collections', preset: { source, kind } };
   if (trimmed === 'settings') return { name: 'settings' };
   if (trimmed === 'memory') return { name: 'memory' };
   if (trimmed === 'graph') return { name: 'graph' };

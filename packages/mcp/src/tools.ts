@@ -12,6 +12,7 @@ import {
   importMarkdownAsNote,
   indexPath,
   isDrawing,
+  kinds,
   listTree,
   markdownToBlocks,
   moveNote,
@@ -20,6 +21,7 @@ import {
   openSearchIndex,
   parseEdgeKinds,
   proposeLesson,
+  providers,
   readNoteSnapshot,
   readNoteText,
   readRules,
@@ -27,6 +29,7 @@ import {
   recallRelated,
   searchProvider,
   searchVault,
+  setupCollection,
   snapshotToMarkdown,
   syncIndex,
   trashNote,
@@ -66,6 +69,13 @@ const WRITE_REMINDER =
 
 const project = z.string().min(1).describe('Absolute working directory of the current project.');
 export const VAULT_TOOLS: VaultTool[] = [
+  {
+    name: 'setup_collection',
+    description:
+      'Prepare a Living Collections setup link for the owner. Does not authorise access, read messages, write notes or schedule anything. Never ask for secrets.',
+    schema: { source: providers, kind: kinds },
+    handler: async (_vault, args) => JSON.stringify(setupCollection(args.source, args.kind)),
+  },
   {
     name: 'propose_memory',
     description:

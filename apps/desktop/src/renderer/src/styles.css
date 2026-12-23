@@ -268,3 +268,17 @@ input,
   box-shadow: none;
   border-bottom: 1px dashed var(--faint);
 }
+
+/* Collection links keep their full paths on disk. Reveal syntax while editing this paragraph. */
+[data-collection] .collection-syntax {
+  display: none;
+}
+[data-collection] .wikilink[data-suffix]::after {
+  content: " (" attr(data-suffix) ")";
+}
+[data-collection] .bn-block-content:focus-within .collection-syntax {
+  display: inline;
+}
+[data-collection] .bn-block-content:focus-within .wikilink[data-suffix]::after {
+  content: none;
+}

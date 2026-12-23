@@ -34,6 +34,11 @@ export {
   sessionStartContext,
 } from './ambient.js';
 export { blocksToText } from './blocks-text.js';
+export * from './collections/model.js';
+export * from './collections/notes.js';
+export * from './collections/runtime.js';
+export * from './collections/schedule.js';
+export * from './collections/sources.js';
 export {
   type ConvertNoteResult,
   type ConvertProgress,

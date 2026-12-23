@@ -6,6 +6,7 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   AGENT_MEMORY_FILE,
   addProperty,
@@ -68,6 +69,7 @@ import {
   writeRules,
 } from '@brain/core';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme } from 'electron';
+import type { CollectionAction } from '../shared/collections';
 import {
   type Appearance,
   type ConvertVaultOutcome,
@@ -90,6 +92,7 @@ import { appleStatus, summarise } from './apple-summary';
 import { nativeDirectory, startBackground, stopBackground } from './background';
 import { showBackgroundMenu } from './background-menu';
 import { addCliToPath, cliStatus, installCli, removeCli } from './cli-install';
+import { LivingCollections } from './collections';
 import {
   readConfig,
   readSecret,
@@ -116,6 +119,7 @@ const isWin = process.platform === 'win32';
 app.setName(APP_NAME);
 
 let currentVault: Vault | null = null;
+let living: LivingCollections | undefined;
 let indexingPaused = false;
 let watcher: VaultWatcher | null = null;
 let search: ReturnType<typeof startSearch> | null = null;
@@ -168,7 +172,9 @@ async function activateVault(vaultPath: string, format?: NoteFormatId): Promise<
   if (currentVault?.root !== vault.root) indexingPaused = false;
   const previous = watcher;
   search?.close();
+  living?.close();
   currentVault = vault;
+  living = new LivingCollections(vault);
   void previous?.close().catch(console.error);
   void syncAgentGuide(vault).catch((error) => console.error('agent guide sync failed', error));
   // Watch immediately. Conflict notifications do not depend on indexing or inference.
@@ -316,6 +322,17 @@ function registerHandlers(): void {
     if (vault.root !== root) throw new Error('Vault changed. Reopen Agent memory.');
     return vault;
   }
+  ipcMain.handle(IPC.collections, (event, root: string, action: CollectionAction) => {
+    const frame = event.senderFrame;
+    const dev = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
+    const trusted = dev
+      ? new URL(frame?.url ?? 'about:blank').origin === new URL(dev).origin
+      : frame?.url.split(/[?#]/)[0] ===
+        pathToFileURL(join(__dirname, '../renderer/index.html')).href;
+    if (!trusted || !living || currentVault?.root !== root || frame !== event.sender.mainFrame)
+      throw new Error('Open Living Collections in the active vault.');
+    return living.handle(action);
+  });
   ipcMain.handle(IPC.memoryInbox, (_event, root: string) => memoryInbox(memoryVault(root)));
   ipcMain.handle(IPC.addMemoryProject, async (_event, root: string) => {
     const vault = memoryVault(root);
@@ -727,7 +744,19 @@ function navigateTo(routeUrl: string): void {
   for (const win of windows) win.webContents.send(IPC.navigate, routeUrl);
 }
 
-app.setAsDefaultProtocolClient(APP_SCHEME);
+if (app.isPackaged) {
+  app.setAsDefaultProtocolClient(APP_SCHEME);
+  if (!isMac) {
+    if (!app.requestSingleInstanceLock()) app.quit();
+    app.on('second-instance', (_event, args) => {
+      const url = extractRouteArg(args);
+      if (url) navigateTo(url);
+      const first = BrowserWindow.getAllWindows()[0];
+      if (first?.isMinimized()) first.restore();
+      first?.show();
+    });
+  }
+}
 app.on('open-url', (event, url) => {
   // macOS delivers `secondbrain://…` here (and to the already-running instance).
   event.preventDefault();
@@ -793,7 +822,9 @@ function createWindow(): void {
 
   window.once('ready-to-show', () => window.show());
 
-  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
   if (devUrl) {
     void window.loadURL(devUrl);
   } else {
@@ -807,9 +838,10 @@ app.whenReady().then(() => {
   // "Electron" in dev — it's the Electron.app bundle — but is correct ("Second Brain") when packaged.
   const icon = devIcon();
   if (icon && process.platform === 'darwin') app.dock?.setIcon(icon);
-  pendingRoute = extractRouteArg(process.argv); // open-to-page from launch args (CLI/deep link)
+  pendingRoute ??= extractRouteArg(process.argv); // open-to-page from launch args (CLI/deep link)
   useMarkdownWorker();
   registerHandlers();
+  setInterval(() => void living?.tick(), 15000).unref();
   buildAppMenu();
   createWindow();
   initAutoUpdate(); // packaged builds: check this env's channel for a newer release
@@ -836,6 +868,7 @@ app.on('window-all-closed', () => {
   else app.quit();
 });
 app.on('will-quit', () => {
+  living?.close();
   closeMenu?.();
   leaveEditor();
 });

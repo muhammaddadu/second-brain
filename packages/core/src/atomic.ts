@@ -14,13 +14,18 @@ export async function atomicWriteFile(
   filePath: string,
   data: string,
   commit?: 'create' | (() => Promise<void>),
+  permissions?: 'private' | number,
 ): Promise<void> {
   const dir = dirname(filePath);
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: permissions === 'private' ? 0o700 : 0o777 });
   // pid + monotonic sequence keeps concurrent writers (even in one process) from colliding.
   sequence += 1;
   const tempPath = join(dir, `.${basename(filePath)}.${process.pid}.${sequence}.tmp`);
-  const handle = await open(tempPath, 'wx');
+  const handle = await open(
+    tempPath,
+    'wx',
+    permissions === 'private' ? 0o600 : (permissions ?? 0o666) & 0o666,
+  );
   try {
     try {
       await handle.writeFile(data, 'utf8');

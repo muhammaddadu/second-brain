@@ -121,6 +121,12 @@ export function NoteEditor({
     }
   }
 
+  const collected = typeof note.meta.livingCollection === 'string';
+  const sources = collected
+    ? Object.entries(note.meta).filter(
+        ([key, value]) => /^LC-[0-9a-f]{24}$/.test(key) && typeof value === 'string',
+      )
+    : [];
   const initialTitle =
     typeof note.meta.title === 'string' && note.meta.title
       ? note.meta.title
@@ -236,7 +242,22 @@ export function NoteEditor({
           {noteFormatOf(path) === 'markdown' ? 'Markdown' : 'Rich'}
         </span>
       </div>
-      <div className="mt-6">
+      {collected && (
+        <details className="mt-3 text-xs text-muted">
+          <summary className="cursor-pointer">
+            Source details · {sources.length} {sources.length === 1 ? 'entry' : 'entries'}
+          </summary>
+          <div className="max-h-52 overflow-auto wrap-anywhere py-2">
+            <code>{path}</code>
+            {sources.map(([key, value]) => (
+              <p key={key} className="mt-1">
+                {String(value)} · <code>{key}</code>
+              </p>
+            ))}
+          </div>
+        </details>
+      )}
+      <div className="mt-6" data-collection={collected || undefined}>
         <BlockNoteView editor={editor} theme={theme} onChange={scheduleSave} slashMenu={false}>
           <SuggestionMenuController
             triggerCharacter="/"
@@ -271,6 +292,7 @@ export function NoteEditor({
           />
         </BlockNoteView>
         <WikilinkOverlay
+          collection={collected}
           editor={editor}
           notes={noteRefs}
           onNavigate={onOpenNote}

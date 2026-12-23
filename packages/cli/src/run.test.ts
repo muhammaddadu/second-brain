@@ -53,6 +53,12 @@ describe('brain CLI (in-process)', () => {
     ]);
   });
 
+  it('prepares owner setup and refuses an unscoped host trigger', async () => {
+    const link = await brain('collections', 'setup', '--source', 'whatsapp', '--kind', 'people');
+    expect(link.out[0]).toContain('secondbrain://collections/whatsapp/people');
+    expect((await brain('collections', 'run', '--id', '../outside')).code).toBe(1);
+  });
+
   it('errors clearly without a vault', async () => {
     const c = capture();
     const code = await run(['tree'], c.io); // no --vault, empty env

@@ -61,13 +61,18 @@ function cliEntry(): string {
 }
 
 function renderWrapper(): string {
-  const electron = quoteArgument(process.execPath);
+  // An AppImage mounts in a different directory on every launch. Resolve the CLI in the new mount.
+  const image = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE;
+  const electron = quoteArgument(image || process.execPath);
   const entry = quoteArgument(cliEntry());
   const profile = app.getPath('userData');
   if (isWindows) {
     return `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\nset "BRAIN_DESKTOP_PROFILE=${profile.replaceAll('%', '%%')}"\r\n${electron} ${entry} %*\r\n`;
   }
-  return `#!/bin/sh\n# Installed by Second Brain (Settings → Agent access). Runs the brain CLI with the app's runtime.\nexport ELECTRON_RUN_AS_NODE=1\nexport BRAIN_DESKTOP_PROFILE=${quoteArgument(profile)}\nexec ${electron} ${entry} "$@"\n`;
+  const launcher = image
+    ? `-e ${quoteArgument("const p=require('node:path').join(require('node:path').dirname(process.execPath),'resources/app.asar/node_modules/@brain/cli/dist/cli.js');import(require('node:url').pathToFileURL(p).href)")} -- brain`
+    : entry;
+  return `#!/bin/sh\n# Installed by Second Brain (Settings → Agent access). Runs the brain CLI with the app's runtime.\nexport ELECTRON_RUN_AS_NODE=1\nexport BRAIN_DESKTOP_PROFILE=${quoteArgument(profile)}\nexec ${electron} ${launcher} "$@"\n`;
 }
 
 export async function cliStatus(): Promise<CliStatus> {

@@ -534,6 +534,7 @@ export function FolderTree({
 }
 
 interface TreeItemProps {
+  label?: string | undefined;
   node: TreeNode;
   depth: number;
   selectedPath: string | null;
@@ -635,6 +636,19 @@ function TreeItem(props: TreeItemProps) {
 
   if (node.type === 'folder') {
     const children = node.children ?? [];
+    const labels = new Map<string, string>();
+    if (node.path === 'People' && isOpen) {
+      const counts = new Map<string, number>();
+      for (const child of children) {
+        const title = child.type === 'note' ? child.name.replace(/ [a-f0-9]{10}$/, '') : child.name;
+        counts.set(title, (counts.get(title) ?? 0) + 1);
+        if (title !== child.name) labels.set(child.path, title);
+      }
+      for (const [path, title] of labels)
+        if ((counts.get(title) ?? 0) > 1)
+          labels.set(path, `${title} (${path.split('.')[0]?.slice(-4)})`);
+    }
+
     const isDatabase = props.databases.has(node.path);
     return (
       <li className="relative">
@@ -668,7 +682,13 @@ function TreeItem(props: TreeItemProps) {
         {isOpen && children.length > 0 && (
           <ul className="animate-reveal">
             {children.map((child) => (
-              <TreeItem key={child.path} {...props} node={child} depth={depth + 1} />
+              <TreeItem
+                key={child.path}
+                {...props}
+                node={child}
+                depth={depth + 1}
+                label={labels.get(child.path)}
+              />
             ))}
           </ul>
         )}
@@ -701,7 +721,9 @@ function TreeItem(props: TreeItemProps) {
           className={`ml-0.5 shrink-0 ${selected ? 'text-accent' : 'text-faint'}`}
           aria-hidden
         />
-        <span className="truncate">{node.name}</span>
+        <span className="truncate" title={node.path}>
+          {props.label ?? node.name}
+        </span>
       </button>
     </li>
   );

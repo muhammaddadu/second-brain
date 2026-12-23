@@ -111,6 +111,7 @@ it('lists every registered tool', async () => {
     'recall',
     'recall_memory',
     'search',
+    'setup_collection',
     'trash_note',
     'update_note',
   ]);
@@ -264,4 +265,10 @@ it('reports tool errors without crashing (e.g. move onto an existing note)', asy
   ).rejects.toThrow(/exists/i);
   // The server is still alive afterwards.
   expect(await call('list_tree')).toContain('Journal');
+});
+
+it('prepares a scoped collection deep link without reading a source', async () => {
+  expect(
+    JSON.parse(await call('setup_collection', { kind: 'linked', source: 'outlook' })).url,
+  ).toBe('secondbrain://collections/outlook/linked');
 });

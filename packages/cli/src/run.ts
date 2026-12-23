@@ -26,6 +26,7 @@ import {
   noteTitle,
   openSearchIndex,
   parseEdgeKinds,
+  queueCollection,
   readDrawing,
   readNoteSnapshot,
   readNoteText,
@@ -34,6 +35,7 @@ import {
   recallRelated,
   searchProvider,
   searchVault,
+  setupCollection,
   syncIndex,
   type TreeNode,
   trashNote,
@@ -60,6 +62,9 @@ Commands:
   tree | list                 Print the folder/note tree
   read <path>                 Show a note (title + text)
   search <query> [--limit N]  Search with the desktop model or BRAIN_EMBED
+  collections setup [--source sample|whatsapp|outlook|file] [--kind linked|people|projects]
+                              Prepare owner setup in the desktop app
+  collections run --id UUID   Queue one due external collection via the desktop-installed CLI
   memory propose --project <absolute-directory> --title TEXT --lesson TEXT --source TEXT --evidence TEXT
                  [--enhance REF | --supersede REF | --distinct REF]
   memory recall --project <absolute-directory> --query TEXT
@@ -336,6 +341,20 @@ export async function run(argv: string[], io: Io): Promise<number> {
     return command ? 0 : 1;
   }
 
+  if (command === 'collections') {
+    try {
+      if (args.positionals[1] === 'setup')
+        io.out(
+          JSON.stringify(setupCollection(stringFlag(args, 'source'), stringFlag(args, 'kind'))),
+        );
+      else if (args.positionals[1] === 'run')
+        io.out(await queueCollection(io.env.BRAIN_DESKTOP_PROFILE, stringFlag(args, 'id') ?? ''));
+      else return fail(io, 'Use collections setup or collections run --id UUID.');
+      return 0;
+    } catch {
+      return fail(io, 'Check the collection parameters and use the CLI installed by Second Brain.');
+    }
+  }
   const vaultPath = stringFlag(args, 'vault') ?? io.env.BRAIN_VAULT;
   if (!vaultPath) return fail(io, 'No vault. Pass --vault <path> or set BRAIN_VAULT.');
   // `init` is what makes a folder a vault, so it runs before the check every other command needs.

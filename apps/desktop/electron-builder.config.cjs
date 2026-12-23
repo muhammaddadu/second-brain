@@ -28,6 +28,7 @@ const macNotarize =
 module.exports = {
   appId: env.appId,
   productName: env.productName,
+  protocols: [{ name: 'Second Brain', schemes: ['secondbrain'] }],
   // Static slug (NOT ${name} — the package is "@brain/desktop", whose slash would break the output
   // path). Carries the env so a beta and a production installer never collide in one dist/ folder.
   artifactName: `second-brain-${env.id}-\${version}-\${arch}.\${ext}`,

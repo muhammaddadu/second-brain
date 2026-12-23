@@ -14,6 +14,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 export const wikilinkPluginKey = new PluginKey<DecorationSet>('second-brain-wikilinks');
 
 export interface WikilinkHandlers {
+  collection: boolean;
   /** A live view of the vault's notes for resolution; read fresh on every decoration pass. */
   getNotes: () => readonly NoteRef[];
   /** Resolved link clicked → open that note. */
@@ -23,18 +24,49 @@ export interface WikilinkHandlers {
 }
 
 /** Decorations for every `[[...]]` run in the document, resolved vs unresolved. */
-function buildDecorations(doc: PMNode, notes: readonly NoteRef[]): DecorationSet {
+function buildDecorations(
+  doc: PMNode,
+  notes: readonly NoteRef[],
+  collection: boolean,
+): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
     for (const link of parseWikilinks(node.text)) {
       const from = pos + link.index;
       const to = from + link.raw.length;
-      const resolved = resolveWikilink(link.target, notes) !== null;
+      const resolved = resolveWikilink(link.target, notes);
+      const person = /^People\/(.+) ([0-9a-f]{10})$/.exec(link.target);
+      const duplicate = person && notes.filter((n) => n.title === person[1]).length > 1;
+      const display = person
+        ? person[1] + (duplicate ? ` (${person[2]?.slice(-4)})` : '')
+        : link.target.replace(/^Projects\//, '');
+      let start = from,
+        end = to;
+      if (
+        collection &&
+        resolved &&
+        !link.alias &&
+        (person || link.target.startsWith('Projects/'))
+      ) {
+        start = from + link.raw.indexOf('/') + 1;
+        end = start + (person?.[1]?.length ?? display.length);
+        decorations.push(
+          Decoration.inline(from, start, { class: 'collection-syntax' }),
+          Decoration.inline(end, to, { class: 'collection-syntax' }),
+        );
+      }
       decorations.push(
-        Decoration.inline(from, to, {
+        Decoration.inline(start, end, {
           class: resolved ? 'wikilink' : 'wikilink wikilink-unresolved',
           'data-target': link.target,
+          ...(resolved && start !== from
+            ? {
+                'data-display': display,
+                title: resolved,
+                ...(duplicate ? { 'data-suffix': person?.[2]?.slice(-4) ?? '' } : {}),
+              }
+            : {}),
         }),
       );
     }
@@ -46,11 +78,12 @@ export function wikilinkPlugin(handlers: WikilinkHandlers): Plugin<DecorationSet
   return new Plugin<DecorationSet>({
     key: wikilinkPluginKey,
     state: {
-      init: (_config, state) => buildDecorations(state.doc, handlers.getNotes()),
+      init: (_config, state) =>
+        buildDecorations(state.doc, handlers.getNotes(), handlers.collection),
       apply(tr, old, _oldState, newState) {
         // Recompute on a doc edit or a forced refresh (the note list changed); else reuse.
         if (!tr.docChanged && tr.getMeta(wikilinkPluginKey) === undefined) return old;
-        return buildDecorations(newState.doc, handlers.getNotes());
+        return buildDecorations(newState.doc, handlers.getNotes(), handlers.collection);
       },
     },
     props: {

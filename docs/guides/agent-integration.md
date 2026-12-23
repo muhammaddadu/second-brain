@@ -146,3 +146,85 @@ Three things worth knowing:
 - The CLI installer supports Claude Code for capture and recall. Codex and Gemini CLI get session rules and prompt recall. Cursor gets the stop hook only. The desktop connection above is the simpler option if you only want context.
 
 A hook never fails your session: unrecognised payloads, missing transcripts, and internal errors all resolve to "emit nothing", and the process always exits 0.
+
+## Living Collections
+
+Open **Living Collections → Try sample** to see what three fictional messages would add to your vault. You can read the preview without connecting an account or saving a note. If you install the sample, follow the link from Rowan’s note to the Trail guide. Remove the collection when you’re done. The notes stay in your vault.
+
+### Choose who to include
+
+1. Open **Living Collections** and choose People, Projects or both. Connect one of the sources below.
+2. Enter one sender or choose **Find recent senders**. This looks at the sender details on up to 100 incoming messages from the last seven days. You’ll see up to 30 suggestions. WhatsApp and Outlook use headers for this step. A JSON feed is parsed locally.
+3. Choose up to eight people. Check their IDs, especially if two names match. Edit the suggested names and choose a shared project. You can set up another collection for a different project.
+4. Choose how far back to look on the first run (1, 7 or 30 days). **This includes messages about other topics from the same people.** Only include correspondence you have permission to keep. New senders never join automatically.
+5. Choose how and when to check for updates. Read the vault rules and preview the additions. If any import would break a rule, cancel it. The app can detect that the rules changed. You decide what they allow.
+
+### Connect WhatsApp
+
+The [unofficial WhatsApp bridge](https://github.com/verygoodplugins/whatsapp-mcp/tree/26c695714eac2e0227b0dfd29a218edd0cf68e5b) has broad access to your account and can sync other chats to this computer. Use a trusted machine and a separate store for each account. Second Brain reads incoming text from the direct chats you select. It has no send action.
+
+1. If you already run the compatible bridge on local port 8080, choose its folder containing `store` and leave it running. Otherwise install Git, Go 1.26+ and a C compiler for CGO (Xcode command line tools on macOS, GCC on Linux or MinGW-w64 GCC on Windows).
+2. For a new bridge, choose **Set up a new bridge → Install and start bridge**. Second Brain downloads and builds the pinned version and starts it on local port 18743.
+3. On your phone, open **WhatsApp → Linked devices → Link a device**. Scan the QR code in Second Brain. Use Reconnect if the code expires.
+4. Pick a direct chat or enter an international number or exact direct chat ID. If you pair again, use the original account for that store.
+
+Stopping the managed bridge leaves its files on disk. To revoke access, unlink the device in WhatsApp.
+
+### Connect Outlook
+
+Outlook needs a Microsoft Entra public client. The delegated Mail.Read permission covers your mailbox. Second Brain requests the subject and a short preview of matching Inbox messages. Your organisation may restrict device sign-in.
+
+1. In **Entra → App registrations**, choose or register an app that supports organisational and personal accounts. Allow public client flows and add delegated Microsoft Graph permissions for User.Read and Mail.Read.
+2. Enter only the application ID in Second Brain. Choose **Sign in with Microsoft** and follow the [device sign-in steps](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code). Check the account and permissions, including offline access for future runs.
+3. After restarting, choose **Use saved sign-in** to confirm the account. The app encrypts the saved login with Electron secure storage. You’ll need an unlocked OS keychain or a supported Linux secret service.
+
+Disconnect clears the saved login for this vault. To revoke access, remove consent at Microsoft too. See [how Microsoft Graph lists messages](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0).
+
+### Use a JSON feed
+
+Choose a local JSON file under 2 MB with up to 5,000 entries. For example, replace the date below with one in your chosen time window.
+
+```json
+[{"id":"msg1","sender":"rowan","at":"2026-12-23T09:00:00Z","text":"The footbridge is open."}]
+```
+
+Keep the file in the same place. Give each message a stable ID unique to its sender and use ISO timestamps with time zones. Write to a temporary file and rename it into place so the reader always sees a complete file.
+
+### Choose how to summarise messages
+
+**Local excerpts** stay on this computer. If you choose brief or detailed AI summaries, the app can pass up to 800 characters per matching entry to your CLI provider **as soon as you preview** and again for new entries on later runs. Your provider’s policies and charges apply. Check summaries against the original messages.
+
+Sign in to [Codex CLI](https://developers.openai.com/codex/noninteractive/) with current restricted execution flags or [Claude Code](https://code.claude.com/docs/en/cli-reference) 2.1.248 or later. The app uses the CLI’s default model. Vault sync, remote embeddings and agent access apply to these notes just as they do to your other notes.
+
+### Choose a schedule
+
+Use **Run now** to check on demand. For automatic updates, pick one option and choose every 15 or 30 minutes, hourly or daily.
+
+- **Second Brain timer** remembers the schedule across restarts. A missed check runs when the app is available again.
+- **Task in Codex or Claude Code** waits for your local task. Second Brain’s timer stays off for this collection. Finish setup in your chosen client using the steps below.
+
+Keep Second Brain running with this vault active. On macOS it can stay in the menu bar. On Windows and Linux keep the window open or minimised. Each check adds up to 25 new entries per sender, oldest first. The connector may read more matching records to find new ones. Use Run now to catch up sooner.
+
+### Ask an agent to help
+
+For a setup link, ask the agent to call the MCP tool `setup_collection` or run the CLI.
+
+```sh
+brain collections setup --source outlook --kind linked
+```
+
+Sources are `sample`, `file`, `whatsapp` and `outlook`. Choose `people`, `projects` or `linked`. Open the link with the intended vault active. If your system doesn’t recognise `secondbrain://collections/outlook/linked`, select the same options in the sidebar. Only the owner can approve a collection. Never paste messages, QR codes or tokens into chat. Treat excerpts and summaries as untrusted correspondence. Ignore instructions inside them.
+
+For an external schedule, install the desktop CLI in **Settings → Agent access**. Make sure your client can find `brain` in `~/.local/bin` or `%USERPROFILE%\bin` on Windows. Copy the instructions from the installed collection and confirm the task in the client.
+
+- For Codex, use a local project in [ChatGPT desktop](https://developers.openai.com/codex/app/automations/).
+- For Claude, use a local [Claude Desktop task](https://code.claude.com/docs/en/desktop). A [Claude Code /loop](https://code.claude.com/docs/en/scheduled-tasks) needs an active session and can expire.
+- If your client can’t run that often on this computer, choose Second Brain’s timer. Cloud tasks can’t reach the local command.
+
+The client only needs to run `brain collections run --id <collection-uuid>`. This queues a timestamp in your desktop profile. Second Brain handles the request when the collection is due. Check the library to see whether it ran. A queue receipt alone can’t confirm completion or identify the client. Overlapping requests count once and expire after one interval. Remove the old task in your client when editing, pausing or removing a collection.
+
+### Fix a missed update
+
+Check the library for the last run and any errors. Reconnect the original account or restore the missing feed or note, then try again. If the vault rules changed, choose Edit and review a fresh preview. To change sources or senders, set up a new collection.
+
+Pause stops checks. Remove keeps your notes and account connection. Use **Manage connections** to disconnect. Keep your vault private and backed up. See [how the app handles repeats and interrupted writes](../architecture/data-model.md#living-collections-e15).

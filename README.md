@@ -20,7 +20,9 @@ Second Brain is a cross-platform desktop app for keeping notes in folders you ow
 
 ## Highlights
 
-- **Local-first & private.** Notes are plain `.note.json` files (Markdown import/export everywhere). The search index is derived and rebuildable; nothing is sent off-machine except via an opt-in embedding provider.
+- **[Living Collections](docs/guides/agent-integration.md#living-collections).** Preview how selected conversations become linked People and Projects notes. Try a local sample or connect a feed, WhatsApp bridge or Outlook. Run on demand or set an interval.
+
+- **Local-first & private.** Notes are plain `.note.json` files (Markdown import/export everywhere). The search index is derived and rebuildable; remote embeddings, message connections and CLI summaries are optional.
 - **Rich editor.** BlockNote with inline **Mermaid diagrams**, and **`[[wikilinks]]`** with backlinks.
 - **Find anything.** Keyword (SQLite FTS) + optional **semantic search** — including a **built-in on-device model** (EmbeddingGemma), or Ollama / LM Studio / OpenAI / Bedrock. Plus a **knowledge graph** of tag, semantic, and link relationships.
 - **Databases.** Turn a folder into a table/board with typed properties — each row is just a note.

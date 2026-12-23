@@ -93,6 +93,10 @@ Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationa
 
 [E14](epics/E14-local-agent-memory.md) starts in 0.4.0. For each enabled project, collect short, evidenced proposals from the active agent. Only the owner may approve, edit, reject or retire a lesson through the desktop. The CLI, MCP and prompt hooks may recall matching approved lessons for that project within the normal context budget. Keep proposals out of ordinary notes, embeddings and search. Preserve file ownership, review history and offline operation. No automatic transcript archive or skill installation.
 
+### §3.11 Living Collections
+
+[E15](epics/E15-living-collections.md) lets an owner connect a specific source, preview additions to People and Projects and approve repeat runs. Bind each collection to a vault and explicit scope. Show evidence, cadence, provider disclosure and recovery. Keep credentials, schedules and checkpoints outside the vault. Incoming messages never authorise tool use or writes to arbitrary files.
+
 ## §4 Non-functional requirements
 
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.

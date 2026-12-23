@@ -4,6 +4,7 @@
  * @brain/core (erased at build), never `fs` or core itself: vault I/O runs in main or its search
  * process (AGENTS.md architecture rule; app-architecture.md boundary rules).
  */
+
 import type {
   DatabaseRow,
   DatabaseSchema,
@@ -27,8 +28,8 @@ import type {
   TreeNode,
   VaultEventType,
 } from '@brain/core';
-
 import type { Connection, ContextClient, MatchMode } from '@brain/core/hook-install';
+import type { CollectionAction, CollectionView } from './collections';
 export const IPC = {
   connections: 'agent:connections',
   configureContext: 'agent:configure-context',
@@ -74,6 +75,7 @@ export const IPC = {
   appleStatus: 'apple:status',
   summarise: 'apple:summarise',
   indexUpdated: 'vault:index-updated',
+  collections: 'vault:collections',
   memoryInbox: 'vault:memory-inbox',
   addMemoryProject: 'vault:add-memory-project',
   setMemoryEnabled: 'vault:set-memory-enabled',
@@ -378,6 +380,7 @@ export interface VaultApi {
   summarise(hits: SearchHit[]): Promise<string | null>;
   keywordSearch(query: string, limit?: number): Promise<{ hits: SearchHit[]; semantic: boolean }>;
   onIndexUpdated(listener: () => void): () => void;
+  collections(root: string, action: CollectionAction): Promise<CollectionView>;
   memoryInbox(root: string): Promise<MemoryInbox>;
   addMemoryProject(root: string): Promise<string | null>;
   setMemoryEnabled(root: string, project: string, enabled: boolean): Promise<void>;

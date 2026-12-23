@@ -215,10 +215,11 @@ export async function repairFrontmatter(
       };
     throw error;
   }
-  await atomicWriteFile(join(vault.root, trashRelFor(vault, path)), text, 'create');
+  const mode = (await stat(abs)).mode;
+  await atomicWriteFile(join(vault.root, trashRelFor(vault, path)), text, 'create', mode);
   try {
     await withVaultWriteLock(vault.root, () =>
-      atomicWriteFile(abs, repaired, () => checkVersion(vault, path, baseHash)),
+      atomicWriteFile(abs, repaired, () => checkVersion(vault, path, baseHash), mode),
     );
   } catch (error) {
     if (error instanceof NoteConflictError) return { status: 'conflict' };
@@ -312,12 +313,13 @@ async function commitNote(
     const target = renameTitle ? await titlePath(vault, path, renameTitle) : path;
     const destination = resolveNotePath(vault, target);
     const check = () => checkVersion(vault, path, baseHash);
+    await check();
+    const mode = (await stat(abs)).mode;
     if (destination === abs) {
-      await atomicWriteFile(abs, data, check);
+      await atomicWriteFile(abs, data, check, mode);
     } else {
       // Publish without replacing a competing create. A crash can leave two copies.
-      await check();
-      await atomicWriteFile(destination, data, 'create');
+      await atomicWriteFile(destination, data, 'create', mode);
       await check();
       await rm(abs);
     }

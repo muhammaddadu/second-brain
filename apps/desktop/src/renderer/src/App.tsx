@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Inbox,
+  Library,
   Loader2,
   Network,
   Search,
@@ -19,6 +20,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { IndexStatus, VaultInfo } from '../../shared/ipc';
 import { DEFAULT_ROUTE, type Route, routeFromUrl } from '../../shared/route';
 import { EditorTheme, useAppearance } from './appearance';
+import { CollectionsPage } from './CollectionsPage';
 import { DatabaseView } from './database/DatabaseView';
 import { NoteView } from './editor/NoteView';
 import { MemoryPage, useMemory } from './MemoryPage';
@@ -291,6 +293,14 @@ function Workspace({
           </div>
           <button
             type="button"
+            onClick={() => navigate({ name: 'collections' })}
+            aria-current={route.name === 'collections'}
+            className={`border-edge flex items-center gap-2 border-t px-3 py-2 text-left text-sm ${route.name === 'collections' ? 'bg-accent/10 text-ink' : 'text-ink/80 hover:bg-edge/50'}`}
+          >
+            <Library size={15} strokeWidth={1.75} aria-hidden /> Living Collections
+          </button>
+          <button
+            type="button"
             onClick={() => navigate({ name: 'memory' })}
             aria-current={route.name === 'memory'}
             className={`border-edge flex items-center gap-2 border-t px-3 py-2 text-left text-sm ${route.name === 'memory' ? 'bg-accent/10 text-ink' : 'text-muted hover:bg-edge/50 hover:text-ink'}`}
@@ -318,7 +328,15 @@ function Workspace({
           </button>
         </nav>
         <main className="content-surface scroll-stable min-w-0 flex-1 overflow-y-auto">
-          {route.name === 'memory' ? (
+          {route.name === 'collections' ? (
+            <CollectionsPage
+              key={JSON.stringify(route.preset)}
+              root={info.root}
+              onRefresh={refreshTree}
+              preset={route.preset}
+              onOpen={(path) => navigate({ name: 'note', path })}
+            />
+          ) : route.name === 'memory' ? (
             <MemoryPage memory={memory} />
           ) : route.name === 'settings' ? (
             <SettingsPage info={info} onVaultChange={onSwitch} />

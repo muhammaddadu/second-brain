@@ -34,11 +34,13 @@ function targetFor(path: string): string {
 }
 
 export function WikilinkOverlay({
+  collection,
   editor,
   notes,
   onNavigate,
   onCreateMissing,
 }: {
+  collection: boolean;
   editor: { _tiptapEditor: TiptapEditor };
   notes: readonly NoteRef[];
   onNavigate: (path: string) => void;
@@ -56,6 +58,7 @@ export function WikilinkOverlay({
   useEffect(() => {
     const tt = editor._tiptapEditor;
     const plugin = wikilinkPlugin({
+      collection,
       getNotes: () => notesRef.current,
       onNavigate: (p) => handlers.current.onNavigate(p),
       onCreateMissing: (t) => handlers.current.onCreateMissing(t),
@@ -64,14 +67,14 @@ export function WikilinkOverlay({
     return () => {
       tt.unregisterPlugin(wikilinkPluginKey);
     };
-  }, [editor]);
+  }, [editor, collection]);
 
   // Re-decorate when the note list changes (links may resolve/unresolve without a doc edit).
   useEffect(() => {
     const view = editor._tiptapEditor.view;
     if (view.isDestroyed) return;
-    view.dispatch(view.state.tr.setMeta(wikilinkPluginKey, 'refresh'));
-  }, [editor]);
+    view.dispatch(view.state.tr.setMeta(wikilinkPluginKey, notes));
+  }, [editor, notes]);
 
   // Track an open `[[query` at the caret to drive the picker.
   useEffect(() => {

@@ -19,6 +19,10 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 All four must pass before any change is done ([AGENTS.md → Commands](../../AGENTS.md#commands)).
 
+## Preview linked notes
+
+In a scratch vault, open **Living Collections → Try sample**. Read the proposed additions and follow the project and person links after installing. Remove the sample from the library when finished. See [Living Collections](agent-integration.md#living-collections) for connector setup and scheduling.
+
 ## Try project memory in development
 
 After the build, run `BRAIN_VAULT=/absolute/path/to/a/scratch-vault pnpm dev`. Choose **Agent memory → Add project** and select a test project. From the project, use the [proposal and recall example](agent-integration.md#project-memory) with the same vault. The development CLI is `node /absolute/path/to/second-brain/packages/cli/dist/cli.js`. Approve a proposal, repeat the query, then retire it and confirm it no longer appears. Project memory requires version 0.4.0 or later.
