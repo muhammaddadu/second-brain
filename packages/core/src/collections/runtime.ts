@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { bridgeBinary } from './bridge-transport.js';
 import { CollectionError, type CollectionSpec, type Entry } from './model.js';
 import { type Bridge, bridgeStatus } from './sources.js';
 
@@ -15,7 +16,7 @@ const windows = process.platform === 'win32';
 const port = 18743;
 const upstream = 'https://github.com/verygoodplugins/whatsapp-mcp.git';
 const revision = '26c695714eac2e0227b0dfd29a218edd0cf68e5b';
-const binary = windows ? 'whatsapp-bridge.exe' : 'whatsapp-bridge';
+
 const runnerError =
   'Check your agent CLI version and sign-in, then preview again. No valid summaries returned.';
 const installError =
@@ -41,7 +42,9 @@ function searchPath() {
 }
 
 // GUI launches often omit Homebrew and ~/.local/bin. Never use cwd, a shell or .cmd shims.
-async function executable(name: 'git' | 'go' | 'node' | 'codex' | 'claude') {
+async function executable(
+  name: 'git' | 'go' | 'node' | 'cc' | 'gcc' | 'clang' | 'codex' | 'claude',
+) {
   for (const directory of searchPath()) {
     const path = join(directory, windows ? `${name}.exe` : name);
     try {
@@ -52,6 +55,18 @@ async function executable(name: 'git' | 'go' | 'node' | 'codex' | 'claude') {
     }
   }
   return null;
+}
+
+// Presence is a hint only. Never run a compiler, client or installer during detection.
+export async function buildToolsPresent() {
+  const [git, go, cc, gcc, clang] = await Promise.all([
+    executable('git'),
+    executable('go'),
+    executable('cc'),
+    executable('gcc'),
+    executable('clang'),
+  ]);
+  return Boolean(git && go && (cc || gcc || clang));
 }
 
 type Agent = CollectionSpec['agent'];
@@ -201,8 +216,6 @@ function runnerArgs(agent: Exclude<Agent, 'local'>) {
 export async function analyse(spec: CollectionSpec, entries: Entry[]): Promise<string[]> {
   if (spec.agent === 'local' || entries.length === 0) return [];
   if (entries.length > 25) throw new CollectionError('Preview at most 25 items at a time.');
-  const { file, prefix } = await runner(spec.agent);
-  const cwd = await mkdtemp(join(tmpdir(), 'brain-analysis-'));
   try {
     const payload = entries.map((e) => e.text.trim().slice(0, 800));
     const prompt = [
@@ -216,22 +229,22 @@ export async function analyse(spec: CollectionSpec, entries: Entry[]): Promise<s
         ' plain strings in input order, each 1 to 300 characters. No code fences or commentary.',
       JSON.stringify(payload),
     ].join('\n');
-    const env = environment();
-    if (spec.agent === 'codex' && process.env.CODEX_HOME) env.CODEX_HOME = process.env.CODEX_HOME;
-    const output = await run(
-      file,
-      [...prefix, ...runnerArgs(spec.agent)],
-      cwd,
-      env,
-      runnerError,
-      prompt,
-    );
+    const output = await askAgent(spec.agent, prompt);
     return z
       .array(z.string().trim().min(1).max(300))
       .length(payload.length)
       .parse(JSON.parse(output));
   } catch {
     throw new CollectionError(runnerError);
+  }
+}
+export async function askAgent(agent: Exclude<Agent, 'local'>, prompt: string) {
+  const { file, prefix } = await runner(agent);
+  const cwd = await mkdtemp(join(tmpdir(), 'brain-analysis-'));
+  try {
+    const env = environment();
+    if (agent === 'codex' && process.env.CODEX_HOME) env.CODEX_HOME = process.env.CODEX_HOME;
+    return await run(file, [...prefix, ...runnerArgs(agent)], cwd, env, runnerError, prompt);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -289,7 +302,7 @@ async function installBridge(directory: string, signal: AbortSignal) {
     const checksum = await hash(output);
     await writeFile(join(tmp, 'verified'), `${revision}:${checksum}`, { flag: 'wx', mode: 0o600 });
     signal.throwIfAborted();
-    await rename(output, join(directory, binary));
+    await rename(output, join(directory, bridgeBinary));
     await rename(join(tmp, 'verified'), join(directory, 'verified'));
   } catch {
     throw new CollectionError(installError);
@@ -315,6 +328,10 @@ export class ManagedBridge {
   get directory() {
     return join(this.profile, 'Living Collections', 'WhatsApp');
   }
+  get running(): Bridge | undefined {
+    const pid = this.child?.pid;
+    return pid ? { directory: this.directory, port, pid } : undefined;
+  }
   ensure(install: boolean): Promise<Bridge> {
     if (this.pending) return this.pending;
     this.controller = new AbortController();
@@ -325,12 +342,11 @@ export class ManagedBridge {
   }
   private async start(install: boolean, signal: AbortSignal) {
     const directory = this.directory;
-    const bridge = { directory, port };
-    if (this.child) return bridge;
+    if (this.running) return this.running;
     await privateFolder(join(this.profile, 'Living Collections'));
     await privateFolder(directory);
     await privateFolder(join(directory, 'store'));
-    const file = join(directory, binary);
+    const file = join(directory, bridgeBinary);
     let verified = false;
     try {
       verified =
@@ -358,6 +374,7 @@ export class ManagedBridge {
         WHATSAPP_AUTO_DOWNLOAD_MEDIA: 'false',
       },
     });
+    const bridge: Bridge = { directory, port, ...(child.pid ? { pid: child.pid } : {}) };
     this.child = child;
     const closed = () => {
       if (this.child === child) this.child = undefined;

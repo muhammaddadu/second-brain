@@ -63,9 +63,9 @@ test('install, preview, recover and remove a scoped collection without losing a 
     await expect(button('Try sample')).toBeVisible();
     await shot('library');
     await page.getByRole('button', { name: /People & Projects/ }).click();
-    await button('JSON feed').click();
-    await button('Choose file').click();
-    await button('Find recent senders').click();
+    await page.getByText('Advanced', { exact: true }).click();
+    await button('Choose JSON file').click();
+    await button('Choose people').click();
     for (const [scope, name] of [
       ['rowan', 'Rowan Mills'],
       ['cass', 'Cass Ellis'],
@@ -148,6 +148,80 @@ test('install, preview, recover and remove a scoped collection without losing a 
     await button('Remove collection').click();
     await expect(button('Run now')).toHaveCount(0);
     expect(await readFile(project, 'utf8')).toBe(saved);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('drafts a plan in everyday language without opening a connection or enabling anything', async () => {
+  test.skip(process.platform === 'win32', 'POSIX fixture CLI');
+  const dir = await mkdtemp(join(tmpdir(), 'brain assistant '));
+  const root = join(dir, 'Field notes');
+  await mkdir(root);
+  const reply = {
+    answer: 'What should I call the project?',
+    ready: false,
+    plan: {
+      mode: 'notes',
+      source: 'whatsapp',
+      kind: 'linked',
+      project: '',
+      people: [],
+      minutes: 15,
+      tone: '',
+      allow: '',
+      never: '',
+      sensitivity: 'strict',
+      rules: [],
+      holds: [],
+    },
+  };
+  // Only this isolated fake executable is allowed to answer.
+  await writeFile(
+    join(dir, 'codex'),
+    `#!/bin/sh\n/bin/cat >/dev/null\necho '${JSON.stringify(reply)}'\n`,
+    { mode: 0o700 },
+  );
+  const app = await electron.launch({
+    args: [
+      fileURLToPath(new URL('../out/main/index.js', import.meta.url)),
+      `--user-data-dir=${join(dir, 'profile')}`,
+    ],
+    env: {
+      ...process.env,
+      PATH: dir,
+      HOME: dir,
+      CODEX_HOME: dir,
+      CLAUDE_CONFIG_DIR: dir,
+      BRAIN_NO_VIBRANCY: '1',
+      BRAIN_VAULT: root,
+    },
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1160, 760));
+    await page.evaluate(() => window.vault.setSettings({ theme: 'light' }));
+    await page.getByRole('button', { name: 'Living Collections', exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'Message' });
+    await expect(input).toBeVisible();
+    const shot = async (name: string) => {
+      await page.mouse.move(4, 4);
+      await page.screenshot({
+        path: test.info().outputPath(`${name}.png`),
+        scale: 'css',
+        animations: 'disabled',
+      });
+    };
+    await shot('library');
+    await input.fill(
+      'Keep notes on the people helping with my walking guide. Check WhatsApp every 15 minutes.',
+    );
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText(reply.answer)).toBeVisible();
+    await shot('question');
+    await expect(page.getByRole('button', { name: 'Enable automatic replies' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Install collection' })).toHaveCount(0);
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });

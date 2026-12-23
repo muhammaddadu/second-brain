@@ -20,7 +20,7 @@ Second Brain is a cross-platform desktop app for keeping notes in folders you ow
 
 ## Highlights
 
-- **[Living Collections](docs/guides/agent-integration.md#living-collections).** Preview how selected conversations become linked People and Projects notes. Try a local sample or connect a feed, WhatsApp bridge or Outlook. Run on demand or set an interval.
+- **[Living Collections](docs/guides/agent-integration.md#living-collections).** Preview how selected conversations become linked People and Projects notes. Try a local sample or connect a feed, WhatsApp bridge or Outlook. Run on demand or set an interval. Describe your setup in chat with Codex or Claude Code. You can also [approve automatic WhatsApp replies](docs/guides/agent-integration.md#automatic-whatsapp-replies) for one person at a time.
 
 - **Local-first & private.** Notes are plain `.note.json` files (Markdown import/export everywhere). The search index is derived and rebuildable; remote embeddings, message connections and CLI summaries are optional.
 - **Rich editor.** BlockNote with inline **Mermaid diagrams**, and **`[[wikilinks]]`** with backlinks.

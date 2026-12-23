@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
   analyse,
+  askAgent,
   type Bridge,
   bridgeAccount,
   bridgeContacts,
@@ -12,17 +14,23 @@ import {
   type CollectionSpec,
   CollectionStore,
   collectionRules,
+  converse,
+  detectSetup,
   digest,
+  directRecipient,
   feedContacts,
   ManagedBridge,
   microsoftAccount,
   microsoftToken,
   outlookContacts,
   type Plan,
+  ReplyStore,
   readFeed,
   readOutlook,
+  replyWindow,
   runnerReady,
   sampleEntries,
+  sendDirectReply,
   startOutlook,
   type Vault,
   vaultKey,
@@ -57,7 +65,7 @@ class Outlook {
       }
     | undefined;
   name = '';
-  constructor(private path: string) {}
+  constructor(readonly path: string) {}
   get code() {
     return this.pending && this.pending.expires > Date.now() ? this.pending.code : '';
   }
@@ -152,6 +160,81 @@ export class LivingCollections {
   private store: Promise<CollectionStore>;
   private cli: Promise<{ codex: boolean; claude: boolean }> | undefined;
   private fault = '';
+  private replies: Promise<ReplyStore>;
+  private readiness: CollectionView['readiness'] = {
+    whatsapp: 'checking',
+    managed: false,
+    build: false,
+    outlook: 'missing',
+  };
+  private chat: CollectionView['chat'] = null;
+  private chatRules = '';
+  private expires = 0;
+  private recipient: CollectionView['recipient'] = null;
+  private account = '';
+  private binding = '';
+  private resetChat() {
+    this.chat = null;
+    this.recipient = null;
+    this.account = '';
+    this.binding = '';
+    this.chatRules = '';
+    this.expires = 0;
+  }
+  private async connect(directory: string): Promise<Bridge> {
+    if (!this.active) throw new CollectionError(bridgeHelp);
+    if (directory !== this.managed.directory) return { directory, port: 8080 };
+    const bridge = await this.managed.ensure(false);
+    if (!this.active) {
+      this.managed.stop();
+      throw new CollectionError(bridgeHelp);
+    }
+    return bridge;
+  }
+  private async linked(bridge: Bridge) {
+    const status = await bridgeStatus(bridge);
+    if (!status.connected || !status.paired) throw new CollectionError(bridgeHelp);
+    return bridgeAccount(bridge);
+  }
+  private async checkRecipient() {
+    if (
+      !this.bridge ||
+      !this.recipient ||
+      this.bridge.directory !== this.binding ||
+      (await this.linked(this.bridge)) !== this.account ||
+      this.chatRules !== digest(await collectionRules(this.vault)) ||
+      !this.active
+    )
+      throw new CollectionError('Start over and confirm the WhatsApp connection and vault rules.');
+    return this.recipient;
+  }
+  private async draft(action: Extract<CollectionAction, { type: 'chat' }>) {
+    const { agent, context, message } = action;
+    const key = digest(await collectionRules(this.vault));
+    if (this.chat) {
+      this.chat.ready = false;
+      this.chat.token = randomUUID();
+      if (this.chatRules !== key || agent !== this.chat.agent)
+        throw new CollectionError('Start over to change assistant or review new vault rules.');
+    }
+    if (context && !(await this.checkRecipient()).context.includes(context))
+      throw new CollectionError('Select a line from this person’s note.');
+    const result = await converse(
+      askAgent,
+      agent,
+      this.chat?.plan ?? null,
+      message,
+      context ?? '',
+      this.chat?.answer,
+    );
+    if (!this.active || key !== digest(await collectionRules(this.vault)))
+      throw new CollectionError('Review the new rules and start again.');
+    if (this.recipient && result.plan.mode !== 'replies')
+      throw new CollectionError('Start over to set up notes for another person.');
+    this.chatRules = key;
+    this.expires = Date.now() + 600000;
+    this.chat = { ...result, agent, token: randomUUID() };
+  }
   private discovery:
     | { source: CollectionSource; account: string; contacts: CollectionView['contacts'] }
     | undefined;
@@ -181,6 +264,19 @@ export class LivingCollections {
     const profile = app.getPath('userData');
     this.managed = new ManagedBridge(profile);
     this.outlook = vaultKey(vault).then((key) => new Outlook(join(profile, `outlook-${key}.enc`)));
+    this.replies = ReplyStore.open(profile, vault, {
+      current: () => this.active,
+      now: () => Date.now(),
+      connect: (directory) => this.connect(directory),
+      account: (b) => this.linked(b),
+      confirmAccount: async (b) => {
+        await (await this.store).list();
+        return bridgeAccount(b);
+      },
+      window: replyWindow,
+      send: sendDirectReply,
+      ask: askAgent,
+    });
     this.store = CollectionStore.open(profile, vault, {
       current: () => this.active,
       now: Date.now,
@@ -190,6 +286,7 @@ export class LivingCollections {
   }
   close() {
     this.active = false;
+    this.resetChat();
     this.managed.stop();
     this.plan = null;
     this.qr = '';
@@ -210,10 +307,7 @@ export class LivingCollections {
     if (spec.source === 'outlook') return (await this.outlook).read(spec, since, expected);
     if (!binding) throw new CollectionError('Connect your WhatsApp bridge first.');
     try {
-      const bridge =
-        binding === this.managed.directory
-          ? await this.managed.ensure(false)
-          : { directory: binding, port: 8080 };
+      const bridge = await this.connect(binding);
       if (!(await bridgeStatus(bridge)).connected) throw new CollectionError(bridgeHelp);
       const account = await bridgeAccount(bridge);
       if (expected && expected !== account)
@@ -229,6 +323,8 @@ export class LivingCollections {
     if (this.busy || !this.active) return;
     this.busy = 'Checking schedule';
     try {
+      await (await this.store).list();
+      await (await this.replies).tick();
       await (await this.store).tick();
       this.fault = '';
     } catch (e) {
@@ -253,7 +349,21 @@ export class LivingCollections {
     }
   }
   private async view(): Promise<CollectionView> {
-    const rules = await collectionRules(this.vault);
+    let fault = this.fault;
+    let rules = '';
+    let jobs: CollectionView['jobs'] = [];
+    let replies: CollectionView['replies'] = [];
+    try {
+      rules = await collectionRules(this.vault);
+      jobs = await (await this.store).list();
+    } catch {
+      fault = 'Checks stopped. Restore the vault rules or collection schedule from a backup.';
+    }
+    try {
+      replies = (await this.replies).list();
+    } catch {
+      fault = 'Reply checks stopped. Restore the reply schedule in the desktop profile.';
+    }
     const login = await this.outlook;
     this.cli = Promise.all([runnerReady('codex'), runnerReady('claude')]).then(
       ([codex, claude]) => ({ codex, claude }),
@@ -275,9 +385,14 @@ export class LivingCollections {
       : null;
     return {
       preview,
+      chat: structuredClone(this.chat),
+      recipient: structuredClone(this.recipient),
+      readiness: this.readiness,
+      replies,
+      fault,
       cli: await this.cli,
-      jobs: await (await this.store).list(),
-      running: this.busy || this.fault,
+      jobs,
+      running: this.busy,
       rules,
       rulesKey: digest(rules),
       contacts: this.discovery?.contacts ?? null,
@@ -292,6 +407,13 @@ export class LivingCollections {
     try {
       if (!this.active) throw new CollectionError('Reopen this vault.');
       if (action.type === 'list') return await this.view();
+      if (action.type === 'pauseReplies' || action.type === 'removeReplies') {
+        await (await this.replies).change(
+          action.id,
+          action.type === 'pauseReplies' ? 'pause' : 'remove',
+        );
+        return this.view();
+      }
       if (this.busy)
         throw new CollectionError('A collection is busy. Wait a moment and try again.');
       this.busy = action.type;
@@ -313,6 +435,23 @@ export class LivingCollections {
   private async dispatch(action: CollectionAction) {
     const login = await this.outlook;
     const store = await this.store;
+    const replies = await this.replies;
+    if (
+      this.recipient &&
+      [
+        'detect',
+        'bridge',
+        'installBridge',
+        'retryBridge',
+        'discover',
+        'stopBridge',
+        'file',
+        'login',
+        'approve',
+      ].includes(action.type)
+    )
+      throw new CollectionError('Start over to choose another person or connection.');
+
     if (
       [
         'file',
@@ -328,11 +467,112 @@ export class LivingCollections {
     )
       this.discovery = undefined;
     switch (action.type) {
+      case 'detect': {
+        this.plan = null;
+        this.discovery = undefined;
+        this.qr = '';
+        this.pairing = '';
+        this.bridge = undefined;
+        const result = await detectSetup({
+          home: homedir(),
+          managedDirectory: this.managed.directory,
+          running: this.managed.running,
+          saved: [...(await store.savedBridges()), ...replies.savedBridges()],
+          outlookFile: login.path,
+          outlookOnly: action.outlookOnly === true,
+        });
+        this.readiness = result.readiness;
+        this.bridge = result.bridge;
+        if (this.readiness.whatsapp === 'connected') this.pairing = 'connected';
+        return;
+      }
+      case 'useBridge':
+        return this.status(this.readiness.whatsapp === 'paired');
+      case 'resetChat':
+        this.resetChat();
+        this.discovery = undefined;
+        this.qr = '';
+        return;
+      case 'chat':
+        return this.draft(action);
+      case 'recipient': {
+        const contact = this.discovery?.contacts?.find((c) => c.scope === action.scope);
+        if (
+          !contact ||
+          this.recipient ||
+          !this.bridge ||
+          !this.chat?.ready ||
+          this.chat.plan.mode !== 'replies' ||
+          !directRecipient.test(contact.scope) ||
+          this.discovery?.source !== 'whatsapp' ||
+          this.chatRules !== action.rulesKey ||
+          action.rulesKey !== digest(await collectionRules(this.vault)) ||
+          (await this.linked(this.bridge)) !== this.discovery.account
+        )
+          throw new CollectionError(
+            'Choose a direct WhatsApp contact from this account and check the rules.',
+          );
+        this.account = this.discovery.account;
+        this.binding = this.bridge.directory;
+        this.recipient = { ...contact, context: [] };
+        this.discovery = undefined;
+        this.chat.token = randomUUID();
+        this.expires = Date.now() + 600000;
+        return;
+      }
+      case 'readContext': {
+        const person = await this.checkRecipient();
+        person.context = await store.context(this.account, person.scope);
+        return;
+      }
+      case 'enableReplies': {
+        const chat = this.chat;
+        if (
+          !chat?.ready ||
+          chat.plan.mode !== 'replies' ||
+          action.token !== chat.token ||
+          this.chatRules !== action.rulesKey ||
+          Date.now() > this.expires
+        )
+          throw new CollectionError('This review expired. Check your plan again in chat.');
+        const { scope, person } = await this.checkRecipient();
+        await replies.enable(
+          {
+            agent: chat.agent,
+            plan: chat.plan,
+            scope,
+            person,
+            account: this.account,
+            binding: this.binding,
+            rulesKey: this.chatRules,
+          },
+          async () => {
+            const { response } = await dialog.showMessageBox({
+              type: 'warning',
+              message: 'Replace the reply schedule in another vault?',
+              detail:
+                'This number already has a reply schedule for this WhatsApp account. Check your phone for any recent replies. Replacing the schedule removes the old rules and starts fresh here. The daily limit and delivery history still apply.',
+              buttons: ['Cancel', 'Replace schedule'],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            return response === 1 && this.active && Date.now() <= this.expires;
+          },
+        );
+        this.resetChat();
+        this.bridge = undefined;
+        this.qr = '';
+        this.pairing = '';
+        return;
+      }
+      case 'resumeReplies':
+        return replies.change(action.id, 'resume', action.checked);
       case 'restoreLogin':
         return login.restore();
       case 'discover':
         return this.discover(action.source, action.rulesKey);
       case 'cancel':
+        this.resetChat();
         this.plan = null;
         this.file = '';
         this.qr = '';
@@ -371,7 +611,7 @@ export class LivingCollections {
         });
         if (!pick.filePaths[0]) return;
         this.plan = null;
-        this.bridge = { directory: pick.filePaths[0], port: 8080 };
+        this.bridge = await this.connect(pick.filePaths[0]);
         return this.status(false);
       }
       case 'installBridge':
@@ -386,6 +626,7 @@ export class LivingCollections {
       case 'retryBridge':
         return this.status(action.type === 'retryBridge');
       case 'stopBridge': {
+        for (const j of replies.list()) await replies.change(j.id, 'pause');
         const jobs = await store.list();
         for (const j of jobs)
           if (j.spec.source === 'whatsapp' && !j.paused) await store.change(j.id, 'pause');

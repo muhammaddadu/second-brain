@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as transport from './bridge-transport.js';
 import { collectionSpec, digest } from './model.js';
 import {
   type Bridge,
@@ -15,6 +16,8 @@ import {
   microsoftToken,
   outlookContacts,
   readOutlook,
+  replyWindow,
+  sendDirectReply,
   startOutlook,
 } from './sources.js';
 
@@ -36,43 +39,141 @@ afterEach(async () => {
   await rm(bridge.directory, { recursive: true, force: true });
 });
 
-it('probes the loopback challenge before ever attaching bridge credentials', async () => {
-  await expect(bridgeStatus({ ...bridge, port: 8181 })).rejects.toThrow(/port/);
-  expect(fetchMock).not.toHaveBeenCalled();
-  const challenge = (realm: string) =>
-    new Response('Unauthorized\n', {
-      status: 401,
-      headers: { 'WWW-Authenticate': `Bearer realm="${realm}"` },
+it('routes status and reconnect through verified sockets with the selected token and a bounded public result', async () => {
+  const request = vi
+    .spyOn(transport, 'bridgeRequest')
+    .mockImplementation(async (_bridge, _action, credential) => {
+      expect(await credential()).toBe('a'.repeat(64));
+      return {
+        connected: false,
+        paired: false,
+        qrCode: 'sample',
+        state: 'pairing',
+        extra: 'discard',
+      };
     });
-  fetchMock.mockResolvedValueOnce(challenge('unrelated'));
-  await expect(bridgeStatus(bridge)).rejects.toThrow(/supported bridge/);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls[0]?.[1]?.headers).toBeUndefined();
-  const credential = 'a'.repeat(64);
-  await writeFile(store('.bridge-token'), credential);
-  fetchMock.mockResolvedValueOnce(challenge('whatsapp-bridge')).mockResolvedValueOnce(
-    Response.json({
+  await expect(bridgeStatus({ ...bridge, port: 8181 })).rejects.toThrow(/port/);
+  expect(request).not.toHaveBeenCalled();
+  await writeFile(store('.bridge-token'), 'invalid');
+  await expect(bridgeStatus(bridge)).rejects.toThrow(/token/);
+  await writeFile(store('.bridge-token'), 'a'.repeat(64));
+  for (const reconnect of [false, true]) {
+    await expect(bridgeStatus(bridge, reconnect)).resolves.toEqual({
       connected: false,
       paired: false,
       qrCode: 'sample',
       state: 'pairing',
-      extra: 'discard',
-    }),
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      bridge,
+      reconnect ? 'reconnect' : 'status',
+      expect.any(Function),
+    );
+  }
+  request.mockResolvedValueOnce({ state: 'private' });
+  await expect(bridgeStatus(bridge)).rejects.toThrow(/^Unexpected WhatsApp bridge status/);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+const scope = '101@s.whatsapp.net';
+it('allows a direct text reply only after an exact bridge confirmation', async () => {
+  const request = vi
+    .spyOn(transport, 'bridgeRequest')
+    .mockRejectedValue(new Error('unexpected send'));
+  const guard = vi.fn(async () => {});
+  for (const target of [
+    '101@lid',
+    '101@g.us',
+    '+101@s.whatsapp.net',
+    '101:1@s.whatsapp.net',
+    '101@s.whatsapp.net\n',
+    '0@s.whatsapp.net',
+  ]) {
+    await expect(sendDirectReply(bridge, target, 'test', guard)).rejects.toThrow(/direct/);
+    expect(await replyWindow(bridge, target)).toMatchObject({ blocked: true, reason: 'scope' });
+  }
+  await expect(sendDirectReply(bridge, scope, ' ', guard)).rejects.toThrow(/text/);
+  expect(request).not.toHaveBeenCalled();
+  for (const response of [
+    { success: true },
+    { success: true, message: 'Message sent to other' },
+    { success: false, message: 'sensitive' },
+  ]) {
+    request.mockResolvedValueOnce(response);
+    await expect(sendDirectReply(bridge, scope, 'test', guard)).rejects.toThrow(
+      /^Reply delivery uncertain/,
+    );
+  }
+  request.mockResolvedValueOnce({ success: true, message: `Message sent to ${scope}` });
+  await sendDirectReply(bridge, scope, 'test', guard);
+  expect(request).toHaveBeenLastCalledWith(
+    bridge,
+    { recipient: scope, message: 'test', beforeSend: guard },
+    expect.any(Function),
   );
-  await expect(bridgeStatus(bridge, true)).resolves.toEqual({
-    connected: false,
-    paired: false,
-    qrCode: 'sample',
-    state: 'pairing',
-  });
-  expect(fetchMock).toHaveBeenLastCalledWith(
-    'http://127.0.0.1:8080/api/connection/reconnect',
-    expect.objectContaining({
-      method: 'POST',
-      redirect: 'error',
-      headers: { Authorization: `Bearer ${credential}` },
-    }),
-  );
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('selects a single unambiguous direct inbound and refuses later outgoing, retracted, unsupported or mixed rows', async () => {
+  const db = new DatabaseSync(store('messages.db'));
+  try {
+    db.exec(`CREATE TABLE messages (
+      id TEXT, chat_jid TEXT, sender TEXT, content TEXT, timestamp TIMESTAMP,
+      is_from_me BOOLEAN, media_type TEXT, filename TEXT, url TEXT, media_key BLOB,
+      file_sha256 BLOB, file_enc_sha256 BLOB, file_length INTEGER, deleted_at TIMESTAMP,
+      quoted_message_id TEXT, PRIMARY KEY(id,chat_jid)
+    )`);
+    const add = db.prepare(
+      'INSERT INTO messages(id,chat_jid,sender,content,timestamp,is_from_me,media_type,deleted_at) VALUES(?,?,?,?,?,?,?,?)',
+    );
+    const read = (start = since) => replyWindow(bridge, scope, start);
+    expect(await read()).toEqual({ incoming: null, blocked: false, lastOwn: 0 });
+    add.run('me', scope, '900', 'own', date(1), 1, '', null);
+    add.run('a', scope, '101', 'inbound', date(2.123), 0, '', null);
+    add.run('b', '101@lid', '101', 'other', date(4), 1, '', null);
+    const ok = {
+      incoming: { id: 'a', text: 'inbound', at: since + 2123 },
+      blocked: false,
+      lastOwn: since + 1000,
+    };
+    expect(await read()).toEqual(ok);
+    db.exec("UPDATE messages SET quoted_message_id='previous' WHERE id='a'");
+    expect(await read()).toMatchObject({ blocked: true, reason: 'unsupported' });
+    db.exec("UPDATE messages SET quoted_message_id=NULL WHERE id='a'");
+    for (const [at, own, sender, media, deleted, text, reason] of [
+      [3, 1, '900', '', null, 'reply', 'outgoing'],
+      [2.123, 1, '900', '', null, 'reply', 'ambiguous'],
+      [2.123, 0, '101', '', null, 'tie', 'ambiguous'],
+      [3, 0, '101', '', date(5), 'retracted', 'deleted'],
+      [3, 0, '102', '', null, 'wrong sender', 'sender'],
+      [3, 0, '101', 'reaction', null, 'ok', 'unsupported'],
+      [3, 0, '101', 'audio', null, '[transcript]', 'unsupported'],
+      [3, 0, '101', '', null, '📇 shared contact', 'unsupported'],
+      [3, 0, '101', '', null, 'next', 'ambiguous'],
+      [1.5, 0, '101', 'image', null, 'earlier caption', 'unsupported'],
+    ] as const) {
+      add.run('latest', scope, sender, text, date(at), own, media, deleted);
+      expect(await read()).toMatchObject({
+        incoming: null,
+        blocked: true,
+        reason,
+        lastOwn: own ? since + at * 1000 : since + 1000,
+      });
+      db.exec("DELETE FROM messages WHERE id='latest'");
+    }
+    add.run('old', scope, '101', 'previous', date(1.5), 0, '', null);
+    expect(await read(since + 1500)).toEqual(ok);
+    expect(await read(since + 2123)).toEqual({
+      incoming: null,
+      blocked: false,
+      lastOwn: since + 1000,
+    });
+    add.run('bad', scope, '101', 'test', 'invalid time', 0, '', null);
+    expect(await read()).toMatchObject({ incoming: null, blocked: true, reason: 'ambiguous' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    db.close();
+  }
 });
 
 it('requires exactly one linked device and returns an opaque account key', async () => {
@@ -82,6 +183,11 @@ it('requires exactly one linked device and returns an opaque account key', async
     await expect(bridgeAccount(bridge)).rejects.toThrow(/exactly one/);
     db.exec("INSERT INTO whatsmeow_device VALUES ('101:3@s.whatsapp.net')");
     expect(await bridgeAccount(bridge)).toEqual(digest('101'));
+    db.exec("UPDATE whatsmeow_device SET jid='101@s.whatsapp.net'");
+    expect(await bridgeAccount(bridge)).toEqual(digest('101'));
+    db.exec("UPDATE whatsmeow_device SET jid='101@lid'");
+    await expect(bridgeAccount(bridge)).rejects.toThrow(/exactly one/);
+    db.exec("UPDATE whatsmeow_device SET jid='101@s.whatsapp.net'");
     db.exec("INSERT INTO whatsmeow_device VALUES ('102:4@s.whatsapp.net')");
     await expect(bridgeAccount(bridge)).rejects.toThrow(/exactly one/);
   } finally {

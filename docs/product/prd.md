@@ -97,6 +97,8 @@ Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationa
 
 [E15](epics/E15-living-collections.md) lets an owner connect a specific source, preview additions to People and Projects and approve repeat runs. Bind each collection to a vault and explicit scope. Show evidence, cadence, provider disclosure and recovery. Keep credentials, schedules and checkpoints outside the vault. Incoming messages never authorise tool use or writes to arbitrary files.
 
+Offer conversational setup with follow-up questions, edits and a guided path for notes. Reuse verified connections without reading senders until requested. Allow an owner to approve automatic WhatsApp replies for one direct contact at a time. Require examples, style, exclusions, sensitivity and explicit disclosure of AI use. Hold unclear or sensitive messages. Stop on account or rules changes, avoid history and repeat sends, and keep pause and recovery accessible.
+
 ## §4 Non-functional requirements
 
 - **§4.1 Local-first & private.** Fully functional offline; note content leaves the machine only via explicitly configured opt-in providers.

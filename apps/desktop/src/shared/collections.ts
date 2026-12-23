@@ -1,4 +1,13 @@
-import type { Addition, CollectionKind, CollectionSource, CollectionSpec } from '@brain/core';
+import type {
+  Addition,
+  Agent,
+  AssistantPlan,
+  CollectionKind,
+  CollectionSource,
+  CollectionSpec,
+  Readiness,
+  ReplyView,
+} from '@brain/core';
 
 export type Preset = { kind: CollectionKind; source: CollectionSource };
 export type JobView = {
@@ -15,8 +24,13 @@ export type JobView = {
   handoff: string;
 };
 export type CollectionView = {
+  readiness: Readiness;
+  chat: { answer: string; plan: AssistantPlan; ready: boolean; agent: Agent; token: string } | null;
+  recipient: { scope: string; person: string; context: string[] } | null;
+  replies: ReplyView[];
   jobs: JobView[];
   running: string;
+  fault: string;
   rules: string;
   rulesKey: string;
   cli: { codex: boolean; claude: boolean };
@@ -32,6 +46,9 @@ export type CollectionAction =
   | {
       type:
         | 'list'
+        | 'resetChat'
+        | 'readContext'
+        | 'useBridge'
         | 'file'
         | 'bridge'
         | 'installBridge'
@@ -44,6 +61,12 @@ export type CollectionAction =
         | 'forgetOutlook'
         | 'stopBridge';
     }
+  | { type: 'chat'; agent: Agent; message: string; context?: string }
+  | { type: 'recipient'; scope: string; rulesKey: string }
+  | { type: 'enableReplies'; rulesKey: string; token: string }
+  | { type: 'detect'; outlookOnly?: boolean }
+  | { type: 'resumeReplies'; id: string; checked: boolean }
+  | { type: 'pauseReplies' | 'removeReplies'; id: string }
   | { type: 'discover'; source: CollectionSource; rulesKey: string }
   | { type: 'approve'; token: string }
   | { type: 'login'; client: string }

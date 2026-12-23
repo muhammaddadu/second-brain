@@ -85,14 +85,11 @@
 .lc-inline,
 .lc-qr,
 .lc-footer,
-.lc-options,
 .lc-btn,
 .lc-text,
 .lc-cta,
 .lc-hint,
-.lc-pending,
-.lc-steps,
-.lc-steps li {
+.lc-pending {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -110,16 +107,14 @@
 }
 .lc-btn,
 .lc-text,
-.lc-cta,
-.lc-options button {
+.lc-cta {
   font-size: 13px;
   font-weight: 560;
   line-height: 1.35;
   min-height: 34px;
 }
 .lc-btn,
-.lc-text,
-.lc-options button {
+.lc-text {
   justify-content: center;
   padding: 7px 12px;
   border-radius: 8px;
@@ -250,66 +245,90 @@
   margin-top: 24px;
   padding: 12px 0;
 }
-.lc-steps {
-  margin: 16px 0 24px;
-  list-style: none;
-  border-bottom: 1px solid var(--edge);
-  gap: clamp(14px, 4cqw, 36px);
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--lc-quiet);
-}
-.lc-steps li {
-  position: relative;
-  gap: 6px;
-  padding: 0 0 12px;
-}
-.lc-steps li > span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  background: var(--lc-soft);
-  border-radius: 50%;
-  font-size: 12px;
-}
-.lc-steps li[aria-current] {
-  color: var(--lc-rust);
-}
-.lc-steps li[aria-current] > span {
-  background: var(--lc-rust);
-  color: var(--paper);
-}
-.lc-steps li[aria-current]::after {
-  content: "";
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: currentColor;
-}
 .lc-form {
   min-width: 0;
+  margin-top: 10px;
 }
-.lc-form legend {
-  margin-bottom: 14px;
+.lc .lc-instructions {
+  font-family: inherit;
+  font-weight: 450;
+  color: var(--lc-quiet);
+  font-size: 16px;
+  letter-spacing: normal;
+  margin-bottom: 22px;
 }
-.lc-options {
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.lc-options button {
-  display: flex;
-  gap: 7px;
-  align-items: center;
+.lc-connection {
+  padding: clamp(18px, 3cqw, 26px);
+  background: var(--raised);
   border: 1px solid var(--edge);
-  min-height: 38px;
+  border-radius: 15px;
 }
-.lc .lc-options button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
+.lc-connection .lc-inline {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lc-connection :where(.lc-state) {
+  margin-left: auto;
+  font-size: 13px;
+}
+.lc-connection p {
+  margin-top: 14px;
+  max-width: 65ch;
+}
+.lc-connection .lc-actions {
+  margin-top: 18px;
+}
+.lc-connection :where(.lc-primary) {
+  font-size: 14px;
+  padding: 12px 18px;
+  gap: 14px;
+}
+.lc-alternatives {
+  margin: 16px 0 4px;
+}
+.lc-alternative {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--lc-quiet);
+  padding: 15px 8px;
+  border-bottom: 1px solid var(--edge);
+}
+.lc-alternative span {
+  text-align: right;
+  font-size: 13px;
+}
+.lc-alternative:hover {
+  background: var(--lc-soft);
+}
+.lc-advanced {
+  padding-inline: 8px;
+}
+.lc-advanced .lc-actions {
+  margin-top: 12px;
+}
+.lc-summary {
+  font-size: 14px;
+}
+@container collections (max-width: 480px) {
+  .lc-alternative {
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 10px;
+  }
+  .lc-alternative span {
+    grid-column: 2;
+    text-align: left;
+  }
+  .lc-alternative svg:last-child {
+    grid-area: 1 / 3 / 3;
+  }
+  .lc-connection :where(.lc-primary) {
+    width: 100%;
+  }
 }
 .lc-slab,
 .lc-job,
@@ -324,7 +343,7 @@
 .lc-slab :where(.lc-inline, .lc-actions) {
   margin-top: 12px;
 }
-.lc-slab :where(.lc-btn) {
+.lc-slab :where(.lc-btn:not(.lc-primary)) {
   background: var(--paper);
 }
 :where(.lc-slab) > .lc-field {
@@ -575,8 +594,7 @@
 .lc .lc-pending {
   background: var(--surface);
 }
-.lc-text:not(:disabled):hover,
-.lc-options button:not(:disabled):hover {
+.lc-text:not(:disabled):hover {
   background: var(--lc-soft);
   color: var(--ink);
 }
@@ -594,10 +612,6 @@
   }
   .lc-feature {
     gap: 8px;
-  }
-  .lc-options button {
-    flex: auto;
-    padding-inline: 8px;
   }
 }
 @container collections (max-width: 520px) {
@@ -618,16 +632,6 @@
   .lc-art {
     width: 31%;
   }
-  .lc-options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .lc-steps {
-    justify-content: space-between;
-  }
-  .lc-steps li {
-    gap: 4px;
-  }
   .lc-frame {
     padding-inline: 18px;
   }
@@ -645,9 +649,6 @@
 }
 @container collections (max-width: 395px) {
   .lc-art {
-    display: none;
-  }
-  .lc-steps li > span {
     display: none;
   }
 }

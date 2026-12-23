@@ -95,7 +95,7 @@ export async function planNotes(
   previous?: Style,
   namesake = false,
 ) {
-  const person = `People/${spec.person} ${identity.slice(0, 10)}`;
+  const person = personBase(spec.person, identity);
   const project = `Projects/${spec.project}`;
   const targets = [
     ...(spec.kind === 'projects'
@@ -260,4 +260,39 @@ export async function applyNotes(vault: Vault, patches: Patch[], guard: () => Pr
       );
     }
   });
+}
+
+const personBase = (name: string, key: string) => `People/${name} ${key.slice(0, 10)}`;
+
+/** Read a single verified collection note on demand. No search or lookups by title. */
+export async function personContext(vault: Vault, name: string, key: string) {
+  const base = personBase(name, key);
+  if (!(await inspect(resolveInVault(vault, 'People'), true))) return [];
+  const paths = [];
+  for (const ext of [NOTE_EXTENSION, MARKDOWN_NOTE_EXTENSION]) {
+    const path = resolveInVault(vault, base + ext);
+    if (await inspect(path)) paths.push(path);
+  }
+  const path = paths[0];
+  if (paths.length !== 1 || !path) return [];
+  const raw = await readText(path);
+  const note = path.endsWith(NOTE_EXTENSION) ? parseNote(raw) : parseMarkdownHead(raw);
+  if (note.meta.livingCollection !== digest(base).slice(0, 16)) return [];
+  const text = 'blocks' in note ? blocksToText(note.blocks) : note.body;
+  return [
+    ...new Set(
+      text
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(
+          (s) =>
+            s.length >= 3 &&
+            s.length < 301 &&
+            !/\[\[|LC-|https?:|@|\d{5}|(?:password|secret|token|passcode|bank|medical|diagnos|private)/iu.test(
+              s,
+            ),
+        )
+        .map(plain),
+    ),
+  ].slice(-6);
 }

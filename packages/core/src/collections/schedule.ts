@@ -16,7 +16,14 @@ import {
   keyFor,
   selectEntries,
 } from './model.js';
-import { applyNotes, collectionRules, type Patch, planNotes, vaultKey } from './notes.js';
+import {
+  applyNotes,
+  collectionRules,
+  type Patch,
+  personContext,
+  planNotes,
+  vaultKey,
+} from './notes.js';
 
 const jobSchema = z.object({
   id: z.uuid(),
@@ -132,6 +139,25 @@ export class CollectionStore {
         'The schedule file needs repair. Restore it from a backup. No jobs will run.',
       );
     }
+  }
+  /** Reuse owner-selected folders only for the active vault. Never expose paths over IPC. */
+  async context(account: string, scope: string) {
+    const matches = (await this.load()).jobs
+      .filter(
+        (j) => j.account === account && j.spec.source === 'whatsapp' && j.spec.kind !== 'projects',
+      )
+      .flatMap((j) => individuals(j.spec))
+      .filter((s) => s.scope === scope);
+    const spec = matches[0];
+    if (!spec || matches.some((m) => m.person !== spec.person)) return [];
+    return personContext(this.vault, spec.person, identity(spec, account));
+  }
+  async savedBridges() {
+    return [
+      ...new Set(
+        (await this.load()).jobs.filter((j) => j.spec.source === 'whatsapp').map((j) => j.binding),
+      ),
+    ];
   }
   async list() {
     return (await this.load()).jobs.map(publicJob);

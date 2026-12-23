@@ -1,4 +1,4 @@
-import type { CollectionSource, CollectionSpec } from '@brain/core';
+import type { AssistantPlan, CollectionSource, CollectionSpec } from '@brain/core';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +23,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import type { CollectionAction, CollectionView, JobView, Preset } from '../../shared/collections';
 import './collections.css';
+import { CollectionChat, InstalledReply } from './CollectionChat';
 
 type Step = 'library' | 'source' | 'settings' | 'preview';
 type Controls = {
@@ -46,11 +47,10 @@ const sources = {
 const agents = { codex: 'Codex', claude: 'Claude Code', local: 'Local excerpts' };
 const intervals = { 15: 'Every 15 minutes', 30: 'Every 30 minutes', 60: 'Hourly', 1440: 'Daily' };
 const durations = { 1: 'Last 24 hours', 7: 'Last 7 days', 30: 'Last 30 days' };
-const steps = { source: 'Source', settings: 'Updates', preview: 'Review' };
-const sourceKeys: CollectionSource[] = ['whatsapp', 'outlook', 'file', 'sample'];
 type Contact = Pick<CollectionSpec, 'scope' | 'person'>;
-type Picker = { options: Contact[]; manual: Contact };
+type Picker = { options: Contact[] };
 const senderLimit = 8;
+const canDetect = (source: CollectionSource) => source === 'whatsapp' || source === 'outlook';
 const blank: CollectionSpec = {
   source: 'whatsapp',
   kind: 'linked',
@@ -87,6 +87,9 @@ function jobTitle(spec: CollectionSpec) {
   if (spec.kind === 'people') return people;
   return spec.kind === 'projects' ? spec.project : `${people} · ${spec.project}`;
 }
+function senderLabel(scope: string) {
+  return scope.replace(/^(\d+)@s\.whatsapp\.net$/, '+$1');
+}
 function Senders({ spec }: { spec: CollectionSpec }) {
   return (
     <ul className="lc-senders" aria-label="Selected senders">
@@ -95,7 +98,7 @@ function Senders({ spec }: { spec: CollectionSpec }) {
           <strong>
             <bdi>{person}</bdi>
           </strong>
-          <bdi>{scope}</bdi>
+          <bdi>{senderLabel(scope)}</bdi>
         </li>
       ))}
     </ul>
@@ -430,7 +433,7 @@ function Installed({
           <button
             type="button"
             className="lc-btn"
-            disabled={busy || running}
+            disabled={busy || (running && paused)}
             onClick={() => send({ type: paused ? 'resume' : 'pause', id })}
           >
             {paused ? <Play size={14} /> : <Pause size={14} />}
@@ -442,7 +445,7 @@ function Installed({
           <button
             type="button"
             className="lc-text lc-end"
-            disabled={busy || running}
+            disabled={busy}
             onClick={() => setRemoving(true)}
           >
             Remove
@@ -453,167 +456,229 @@ function Installed({
   );
 }
 
-function WhatsApp({ view, send, busy, editing }: Controls & { editing: boolean }) {
-  const [allow, setAllow] = useState(false);
+const syncNotice =
+  'This unofficial WhatsApp connection can read your account and saves synced chats on this computer, including chats you don’t select. Unlink it in WhatsApp to stop syncing.';
+
+function BridgeInstaller({ view, send, editing }: Controls & { editing: boolean }) {
+  const installed = view.readiness.managed || view.readiness.whatsapp === 'managed';
   return (
-    <div className="lc-slab">
-      <strong>WhatsApp MCP bridge</strong>
+    <>
+      <p>{syncNotice}</p>
+      {!installed && (
+        <p>
+          Installation needs Git, Go 1.26 or later and a C compiler.{' '}
+          {!view.readiness.build &&
+            !editing &&
+            'Some of these tools are missing. Install them and check again.'}
+        </p>
+      )}
+      <div className="lc-actions">
+        {installed || view.readiness.build || editing ? (
+          <button
+            className="lc-btn lc-primary"
+            type="button"
+            onClick={() => send({ type: 'installBridge' })}
+          >
+            {installed ? 'Start syncing' : 'Install and start syncing'}
+          </button>
+        ) : (
+          <CheckAgain send={send} />
+        )}
+      </div>
+    </>
+  );
+}
+function CheckAgain({ send }: Pick<Controls, 'send'>) {
+  return (
+    <button type="button" className="lc-btn" onClick={() => send({ type: 'detect' })}>
+      <RefreshCw size={14} />
+      Check again
+    </button>
+  );
+}
+function ChooseFolder({ send }: Pick<Controls, 'send'>) {
+  return (
+    <>
       <p>
-        Use a running verygoodplugins bridge on port 8080 or build one here with Git, Go 1.26+ and a
-        C compiler. This unofficial bridge can access your account and stores synced chats locally,
-        including other senders. Only selected direct chats contribute to your notes.
+        Select the whatsapp-bridge folder with the store directory. Use a trusted verygoodplugins
+        bridge running on port 8080.
       </p>
       <div className="lc-actions">
-        <button
-          type="button"
-          className="lc-btn"
-          disabled={busy}
-          onClick={() => send({ type: 'bridge' })}
-        >
+        <button className="lc-btn" type="button" onClick={() => send({ type: 'bridge' })}>
           <FolderOpen size={15} />
           Choose bridge folder
         </button>
-        <button
-          type="button"
-          className="lc-btn"
-          disabled={busy}
-          onClick={() => setAllow(!allow)}
-          aria-expanded={allow}
-        >
-          Set up a new bridge
-        </button>
       </div>
-      {allow && (
-        <div className="lc-inset">
-          <p>
-            Install the third-party software and start syncing on this computer. To revoke access
-            later, unlink the device in WhatsApp.
-          </p>
+    </>
+  );
+}
+function WhatsApp({ editing, ...controls }: Controls & { editing: boolean }) {
+  const { view, send } = controls;
+  const status = view.readiness.whatsapp;
+  const [setup, setSetup] = useState(false);
+  if (view.pairing === 'connected') return <p>WhatsApp connected</p>;
+  if (view.qr || view.pairing)
+    return (
+      <>
+        <p>{syncNotice}</p>
+        {view.qr ? (
+          <div className="lc-qr">
+            <QRCodeSVG value={view.qr} title="WhatsApp pairing code" marginSize={4} size={180} />
+            <p>
+              On your phone, open WhatsApp → Linked devices → Link a device. Scan this code here.
+              Never share it.
+            </p>
+          </div>
+        ) : (
+          <p role="status">{view.pairing === 'pairing' ? 'Waiting for a code…' : view.pairing}</p>
+        )}
+        <button type="button" className="lc-text" onClick={() => send({ type: 'retryBridge' })}>
+          Reconnect
+        </button>
+      </>
+    );
+  if (editing)
+    return (
+      <>
+        <ChooseFolder send={send} />
+        <details className="lc-disclosure">
+          <summary>Use Second Brain’s connection</summary>
+          <BridgeInstaller {...controls} editing />
+        </details>
+      </>
+    );
+  if (status === 'checking') return <p role="status">Checking WhatsApp…</p>;
+  if (status === 'offline' || status === 'unverified' || status === 'ambiguous')
+    return (
+      <>
+        <p>
+          {status === 'offline'
+            ? 'Your WhatsApp connection is offline. Start your existing bridge, then check again.'
+            : status === 'ambiguous'
+              ? 'We found more than one connection. Choose the folder you trust in Advanced.'
+              : 'We couldn’t confirm your WhatsApp connection. Check again or choose a folder in Advanced.'}
+        </p>
+        <div className="lc-actions">
+          <CheckAgain send={send} />
+        </div>
+      </>
+    );
+  if (status === 'paired' || status === 'unpaired')
+    return (
+      <>
+        <p>{syncNotice}</p>
+        <div className="lc-actions">
           <button
             type="button"
-            className="lc-btn"
-            disabled={busy}
-            onClick={() => {
-              setAllow(false);
-              void send({ type: 'installBridge' });
-            }}
+            className="lc-btn lc-primary"
+            onClick={() => send({ type: 'useBridge' })}
           >
-            Install and start bridge
+            {status === 'paired' ? 'Reconnect WhatsApp' : 'Show pairing code'}
           </button>
         </div>
-      )}
-      {view.qr && (
-        <div className="lc-qr">
-          <QRCodeSVG value={view.qr} title="WhatsApp pairing code" marginSize={4} size={196} />
-          <p>
-            On your phone, open WhatsApp → Linked devices → Link a device. Scan this code here.
-            Never share it.
-          </p>
-        </div>
-      )}
-      {view.pairing ? (
-        <div className="lc-actions">
-          <strong role="status">
-            {view.pairing === 'connected' ? 'WhatsApp connected' : view.pairing}
-          </strong>
-          {view.pairing !== 'connected' && (
-            <button
-              type="button"
-              className="lc-text"
-              disabled={busy}
-              onClick={() => send({ type: 'retryBridge' })}
-            >
-              Reconnect
-            </button>
-          )}
-        </div>
-      ) : (
-        <p>
-          {editing
-            ? 'Keep the saved bridge or select its folder to reconnect.'
-            : 'Select the whatsapp-bridge folder containing the store directory.'}
-        </p>
-      )}
-    </div>
+      </>
+    );
+  if (status === 'managed' || setup) return <BridgeInstaller {...controls} editing={false} />;
+  return (
+    <>
+      <p>Link your phone to choose people from your recent chats.</p>
+      <div className="lc-actions">
+        <button type="button" className="lc-btn lc-primary" onClick={() => setSetup(true)}>
+          Set up WhatsApp
+        </button>
+      </div>
+    </>
   );
 }
 
-function Outlook({ view, busy, send }: Controls) {
+function Outlook({
+  view,
+  send,
+  editing,
+  relogin,
+}: Controls & { editing: boolean; relogin: boolean }) {
   const [client, setClient] = useState('');
-  return (
-    <div className="lc-slab">
-      <strong>Microsoft Outlook</strong>
-      {view.connected ? (
-        <p>Signed in as {view.connected}. To change accounts, disconnect from the library.</p>
-      ) : view.code ? (
-        <>
-          <p>
-            Use this code on Microsoft’s sign-in page only. Check the account and permissions before
-            you accept.
-          </p>
-          <div className="lc-actions">
-            <code className="lc-code">{view.code}</code>
-            <button
-              className="lc-btn"
-              type="button"
-              disabled={busy}
-              onClick={() => send({ type: 'loginPage' })}
-            >
-              Open Microsoft sign-in
-            </button>
-            <button
-              className="lc-text"
-              type="button"
-              disabled={busy}
-              onClick={() => send({ type: 'pollLogin' })}
-            >
-              Check sign-in
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p>
-            Grant read access to your profile and mail, with offline access for later runs. This
-            collection reads matching Inbox subjects and short previews.
-          </p>
+  const [signIn, setSignIn] = useState(false);
+  if (view.connected)
+    return <p>Signed in as {view.connected}. You can disconnect in the library.</p>;
+  if (!view.code && view.readiness.outlook === 'saved' && !signIn && !relogin)
+    return (
+      <>
+        <p>Check your saved Microsoft sign-in on this computer.</p>
+        <div className="lc-actions">
           <button
-            className="lc-btn"
             type="button"
-            disabled={busy}
-            onClick={() => send({ type: 'restoreLogin' })}
+            className="lc-btn lc-primary"
+            onClick={async () => {
+              if (!(await send({ type: 'restoreLogin' }))?.connected) setSignIn(true);
+            }}
           >
             Use saved sign-in
           </button>
-          <details className="lc-disclosure">
-            <summary>Find or register an application</summary>
-            <p>
-              In Microsoft Entra → App registrations, use a public client that supports personal and
-              organisational accounts. Under Authentication, allow public client flows. Add
-              delegated Microsoft Graph permissions for User.Read and Mail.Read. Ask your
-              administrator for approval if required.
-            </p>
-          </details>
-          <label className="lc-field">
-            Application (client) ID
-            <input
-              value={client}
-              placeholder="Paste the ID from the Overview page"
-              autoComplete="off"
-              onChange={(e) => setClient(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !client.trim()}
-            className="lc-btn"
-            onClick={() => send({ type: 'login', client: client.trim() })}
-          >
-            Sign in with Microsoft
+          <button type="button" className="lc-text" onClick={() => setSignIn(true)}>
+            Sign in again
           </button>
-        </>
-      )}
-    </div>
+        </div>
+      </>
+    );
+  if (view.code)
+    return (
+      <>
+        <p>
+          Enter this code only on Microsoft’s sign-in page. Check the account and permissions before
+          accepting.
+        </p>
+        <div className="lc-actions">
+          <code className="lc-code">{view.code}</code>
+          <button
+            className="lc-btn lc-primary"
+            type="button"
+            onClick={() => send({ type: 'loginPage' })}
+          >
+            Open Microsoft sign-in
+          </button>
+          <button className="lc-text" type="button" onClick={() => send({ type: 'pollLogin' })}>
+            Check sign-in
+          </button>
+        </div>
+      </>
+    );
+  return (
+    <>
+      <p>
+        {view.readiness.outlook === 'installed' && 'Outlook is installed. '}
+        {editing && 'Use the original account. '}Microsoft must grant Second Brain read access to
+        your profile and mail, including offline access for future runs.
+      </p>
+      <label className="lc-field">
+        Application (client) ID
+        <input
+          value={client}
+          placeholder="Paste your Microsoft Entra application ID"
+          autoComplete="off"
+          onChange={(event) => setClient(event.currentTarget.value)}
+        />
+      </label>
+      <details className="lc-disclosure">
+        <summary>Where do I find this?</summary>
+        <p>
+          In Microsoft Entra → App registrations, open a public client that supports personal and
+          organisational accounts. Copy its ID from Overview. Under Authentication, allow public
+          client flows. Add delegated Microsoft Graph permissions for User.Read and Mail.Read. Ask
+          your administrator for approval if required.
+        </p>
+      </details>
+      <div className="lc-actions">
+        <button
+          type="button"
+          className="lc-btn lc-primary"
+          disabled={!client.trim()}
+          onClick={() => send({ type: 'login', client: client.trim() })}
+        >
+          Sign in with Microsoft
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -629,20 +694,9 @@ type Discovery = {
 function RecentSenders({
   spec,
   change,
-  view,
-  send,
-  busy,
   picker,
-  setPicker,
-}: Draft & Controls & Discovery) {
-  const { source, scope, person } = spec;
-  if (source === 'sample') return null;
-  const ready =
-    source === 'file'
-      ? view.file
-      : source === 'outlook'
-        ? view.connected
-        : view.pairing === 'connected';
+  manual,
+}: Draft & { picker: Picker; manual: () => void }) {
   const selected = contactsFor(spec);
   const choose = (contacts: Contact[]) => {
     const [first, ...additional] = contacts;
@@ -651,54 +705,13 @@ function RecentSenders({
       ...(additional.length ? { additional } : {}),
     });
   };
-  if (!picker)
-    return (
-      <div className="lc-discover">
-        <div className="lc-row">
-          <strong>Enter a sender below or choose several</strong>
-          <button
-            type="button"
-            className="lc-btn"
-            disabled={busy || !ready}
-            onClick={async () => {
-              const result = await send({ type: 'discover', source, rulesKey: view.rulesKey });
-              if (result?.contacts) {
-                setPicker({ options: result.contacts, manual: { scope, person } });
-                choose([]);
-              }
-            }}
-          >
-            <UsersRound size={15} /> Find recent senders
-          </button>
-        </div>
-        <p>
-          Find up to 30 senders from the last 100 messages you received in the past 7 days.{' '}
-          {source === 'file'
-            ? 'This parses the selected JSON file locally.'
-            : 'This step reads sender details from headers only.'}
-        </p>
-        {view.rules.trim() && (
-          <details className="lc-disclosure">
-            <summary>Vault rules</summary>
-            <pre>{view.rules}</pre>
-          </details>
-        )}
-      </div>
-    );
   return (
     <div className="lc-discover">
       <div className="lc-row">
         <strong role="status">
           {selected.length} of {senderLimit} selected · {picker.options.length} found
         </strong>
-        <button
-          type="button"
-          className="lc-text"
-          onClick={() => {
-            change(picker.manual);
-            setPicker(undefined);
-          }}
-        >
+        <button type="button" className="lc-text" onClick={manual}>
           Enter manually
         </button>
       </div>
@@ -709,8 +722,8 @@ function RecentSenders({
       ) : (
         <>
           <p>
-            Check the IDs and edit each selected name.{' '}
-            {spec.kind !== 'people' && 'Everyone selected will share the project below.'}
+            Check the names before you continue.{' '}
+            {spec.kind !== 'people' && 'Their updates will go in one project.'}
           </p>
           <ul className="lc-contacts" aria-label="Recent senders">
             {picker.options.map((option) => {
@@ -735,7 +748,7 @@ function RecentSenders({
                       <strong>
                         <bdi>{option.person || 'Unnamed sender'}</bdi>
                       </strong>
-                      <bdi>{option.scope}</bdi>
+                      <bdi>{senderLabel(option.scope)}</bdi>
                     </span>
                   </label>
                   {current && (
@@ -769,6 +782,38 @@ function RecentSenders({
     </div>
   );
 }
+function FeedFile({ send }: Pick<Controls, 'send'>) {
+  return (
+    <>
+      <div className="lc-actions">
+        <button type="button" className="lc-btn" onClick={() => send({ type: 'file' })}>
+          <FileJson2 size={15} />
+          Choose JSON file
+        </button>
+      </div>
+      <details className="lc-disclosure">
+        <summary>See an example file</summary>
+        <pre>
+          {JSON.stringify(
+            [
+              {
+                id: 'ridge-1',
+                at: new Date(Date.now() - 60000).toISOString(),
+                sender: 'rowan',
+                text: 'The footbridge is open.',
+              },
+            ],
+            null,
+            2,
+          )}
+        </pre>
+        <p>
+          Use a JSON array with up to 5,000 entries under 2 MB. Use ISO timestamps with a time zone.
+        </p>
+      </details>
+    </>
+  );
+}
 function Source({
   spec,
   change,
@@ -777,165 +822,275 @@ function Source({
   setPicker,
   ...controls
 }: Draft & Controls & Discovery) {
-  const { view, busy, send } = controls;
-  const sample = spec.source === 'sample';
-  return (
-    <>
-      {!editing && (
-        <fieldset className="lc-options" aria-label="Source">
-          {sourceKeys.map((key) => {
-            const { icon: Icon, label } = sources[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={spec.source === key}
-                onClick={() => {
-                  if (key === spec.source) return;
-                  change(
-                    sample || key === 'sample'
-                      ? initial({ kind: spec.kind, source: key })
-                      : { source: key, scope: '', person: '' },
-                  );
-                }}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            );
-          })}
-        </fieldset>
-      )}
-      {editing && (
-        <div className="lc-slab">
-          <strong>{sources[spec.source].label}</strong>
-          <Senders spec={spec} />
-          <p>Install another collection to change senders or destination.</p>
-        </div>
-      )}
-      {sample && (
-        <div className="lc-slab">
-          <strong>Trail guide · Sample data</strong>
-          <p>
-            Try three fictional messages from Rowan Mills. You don’t need an account. Installing the
-            sample adds real notes to this vault. You decide when to run it.
-          </p>
-        </div>
-      )}
-      {spec.source === 'outlook' && <Outlook {...controls} />}
-      {spec.source === 'whatsapp' && <WhatsApp {...controls} editing={editing} />}
-      {spec.source === 'file' && (
-        <div className="lc-slab">
-          <strong>Local JSON feed</strong>
-          <p>
-            Choose a JSON file with a stable ID, timestamp, sender and text for each message. Keep
-            it available for future runs.
-          </p>
-          <details className="lc-disclosure">
-            <summary>See an example file</summary>
-            <pre>
-              {JSON.stringify(
-                [
-                  {
-                    id: 'ridge-1',
-                    at: new Date(Date.now() - 60000).toISOString(),
-                    sender: 'rowan',
-                    text: 'The footbridge is open.',
-                  },
-                ],
-                null,
-                2,
+  const { view, send } = controls;
+  const { source } = spec;
+  const [manual, setManual] = useState(!!spec.scope && !picker);
+  const [relogin, setRelogin] = useState(false);
+  const ready =
+    source === 'file'
+      ? !!view.file
+      : source === 'outlook'
+        ? !!view.connected
+        : view.pairing === 'connected';
+  const isOutlook = source === 'outlook';
+  const active = manual || !!picker;
+  const { icon: Icon, label } = sources[source];
+  const other = isOutlook ? 'whatsapp' : 'outlook';
+  const alternatives: CollectionSource[] = source === 'file' ? ['outlook', 'whatsapp'] : [other];
+  const saved = view.readiness.outlook === 'saved' && !view.connected;
+  const status = isOutlook
+    ? view.pairing === 'connected'
+      ? 'Connected'
+      : 'Connect your phone'
+    : view.connected
+      ? view.connected
+      : saved
+        ? 'Saved sign-in'
+        : view.readiness.outlook === 'installed'
+          ? 'Installed · Sign-in required'
+          : 'Sign in with Microsoft';
+  function switchTo(next: CollectionSource) {
+    setManual(false);
+    setRelogin(false);
+    change(
+      next === 'sample'
+        ? initial({ source: next, kind: spec.kind })
+        : { source: next, scope: '', person: '' },
+    );
+  }
+  function resetSelection() {
+    setManual(false);
+    setPicker(undefined);
+    change({ scope: '', person: '' });
+  }
+  function enterManually() {
+    resetSelection();
+    setManual(true);
+  }
+  async function discover() {
+    const result = await send({ type: 'discover', source, rulesKey: view.rulesKey });
+    if (result?.contacts) setPicker({ options: result.contacts });
+  }
+  if (editing)
+    return (
+      <div className="lc-slab">
+        <strong>
+          {label} · {jobTitle(spec)}
+        </strong>
+        <Senders spec={spec} />
+        {source !== 'sample' && (
+          <>
+            <p>Continue with your saved connection or repair it here.</p>
+            <details className="lc-disclosure">
+              <summary>Repair connection</summary>
+              {source === 'file' ? (
+                <>
+                  <FeedFile send={send} />
+                  {view.file && <p>{view.file}</p>}
+                </>
+              ) : isOutlook ? (
+                <Outlook {...controls} editing relogin={false} />
+              ) : (
+                <WhatsApp {...controls} editing />
               )}
-            </pre>
-            <p>
-              Use a JSON array with up to 5,000 entries under 2 MB. Use ISO timestamps with a time
-              zone.
-            </p>
-          </details>
-          <div className="lc-actions">
-            <button
-              type="button"
-              className="lc-btn"
-              disabled={busy}
-              onClick={() => send({ type: 'file' })}
-            >
-              <FolderOpen size={15} />
-              Choose file
-            </button>
-            <span>{view.file || (editing ? 'Use saved file' : '')}</span>
-          </div>
-        </div>
-      )}
-      {!editing && (
-        <RecentSenders
-          {...controls}
-          spec={spec}
-          change={change}
-          editing={editing}
-          picker={picker}
-          setPicker={setPicker}
-        />
-      )}
-      {!sample && !editing && !picker && (
-        <label className="lc-field">
-          Sender
-          <input
-            required
-            maxLength={254}
-            type={spec.source === 'outlook' ? 'email' : 'text'}
-            value={spec.scope}
-            autoComplete="off"
-            placeholder={
-              spec.source === 'whatsapp'
-                ? 'Country code and number, or a direct chat ID'
-                : spec.source === 'outlook'
-                  ? 'name@example.com'
-                  : 'Exact sender from your feed'
-            }
-            onChange={(e) => change({ scope: e.currentTarget.value })}
-          />
-          {spec.source === 'whatsapp' && (
-            <small>
-              Use international digits without a leading zero, or the exact numeric ID ending in
-              @lid. Group chats are excluded.
-            </small>
-          )}
-        </label>
-      )}
-      <div className="lc-pair">
-        {!editing && !picker && (
-          <label className="lc-field">
-            Person
-            <input
-              required
-              value={spec.person}
-              maxLength={60}
-              readOnly={editing || sample}
-              placeholder="Full name"
-              onChange={(e) => change({ person: e.currentTarget.value })}
-            />
-          </label>
+            </details>
+          </>
         )}
-        {spec.kind !== 'people' && (
+      </div>
+    );
+  if (source === 'sample')
+    return (
+      <div className="lc-slab">
+        <strong>Trail guide · Sample</strong>
+        <p>
+          Preview three fictional messages from Rowan Mills. Installing this sample adds real notes
+          to your vault. You decide when to update them.
+        </p>
+      </div>
+    );
+  if (active)
+    return (
+      <>
+        <div className="lc-row">
+          <strong className="lc-inline">
+            <Icon size={16} />
+            {label}
+            {isOutlook && view.connected && ` · ${view.connected}`}
+          </strong>
+          <button type="button" className="lc-text" onClick={resetSelection}>
+            Change source
+          </button>
+        </div>
+        {picker ? (
+          <RecentSenders
+            spec={spec}
+            change={change}
+            editing={false}
+            picker={picker}
+            manual={enterManually}
+          />
+        ) : (
+          <div className="lc-pair">
+            <label className="lc-field">
+              Sender
+              <input
+                required
+                maxLength={254}
+                type={spec.source === 'outlook' ? 'email' : 'text'}
+                value={spec.scope}
+                autoComplete="off"
+                placeholder={
+                  spec.source === 'whatsapp'
+                    ? 'Country code and number, or a direct chat ID'
+                    : spec.source === 'outlook'
+                      ? 'name@example.com'
+                      : 'Exact sender from your feed'
+                }
+                onChange={(e) => change({ scope: e.currentTarget.value })}
+              />
+              {spec.source === 'whatsapp' && (
+                <small>
+                  Use international digits without a leading zero, or the exact numeric ID ending in
+                  @lid. Group chats are excluded.
+                </small>
+              )}
+            </label>
+
+            <label className="lc-field">
+              Person
+              <input
+                required
+                value={spec.person}
+                maxLength={60}
+                placeholder="Full name"
+                onChange={(e) => change({ person: e.currentTarget.value })}
+              />
+            </label>
+          </div>
+        )}
+        {spec.kind !== 'people' && !!spec.scope && (
           <label className="lc-field">
             Project
             <input
               required
               value={spec.project}
               maxLength={60}
-              readOnly={editing || sample}
               placeholder="Project name"
-              onChange={(e) => change({ project: e.currentTarget.value })}
+              onChange={(event) => change({ project: event.currentTarget.value })}
             />
           </label>
         )}
+      </>
+    );
+  return (
+    <>
+      <div className="lc-connection">
+        <div className="lc-inline">
+          <span className={isOutlook ? 'lc-tile lc-tile-rust' : 'lc-tile'}>
+            <Icon size={21} />
+          </span>
+          <h2>{label}</h2>
+          {ready && <span className="lc-state">{source === 'file' ? 'Ready' : 'Connected'}</span>}
+        </div>
+        {ready ? (
+          <>
+            {isOutlook && <p>{view.connected}</p>}
+            {source === 'file' && <p>{view.file}</p>}
+            <p>
+              {source === 'file'
+                ? 'Read this file locally to find people from the past 7 days.'
+                : 'See who contacted you in the past 7 days. This checks sender details only.'}
+            </p>
+            <div className="lc-actions">
+              <button type="button" className="lc-btn lc-primary" onClick={discover}>
+                Choose people <ArrowRight size={15} />
+              </button>
+            </div>
+          </>
+        ) : source === 'file' ? (
+          <FeedFile send={send} />
+        ) : isOutlook ? (
+          <Outlook {...controls} editing={false} relogin={relogin} />
+        ) : (
+          <WhatsApp {...controls} editing={false} />
+        )}
       </div>
-      {!sample && !editing && (
-        <p className="lc-hint">
-          Verify each sender’s identity before continuing. Separate identifiers keep people with the
-          same name apart.
-        </p>
-      )}
+      <div className="lc-alternatives">
+        {alternatives.map((next) => {
+          const { icon: OtherIcon, label: otherLabel } = sources[next];
+          const useSaved = next === 'outlook' && saved;
+          return (
+            <button
+              type="button"
+              key={next}
+              className="lc-alternative"
+              onClick={async () => {
+                switchTo(next);
+                if (
+                  source === 'file' ||
+                  (next === 'whatsapp' && view.readiness.whatsapp === 'checking')
+                )
+                  await send({ type: 'detect', outlookOnly: next === 'outlook' });
+                if (useSaved && !(await send({ type: 'restoreLogin' }))?.connected)
+                  setRelogin(true);
+              }}
+            >
+              <OtherIcon size={17} />
+              <strong>{otherLabel}</strong>
+              <span>
+                {useSaved ? 'Use saved sign-in' : next === other ? status : 'Use your phone'}
+              </span>
+              <ChevronRight size={15} />
+            </button>
+          );
+        })}
+        <button type="button" className="lc-alternative" onClick={() => switchTo('sample')}>
+          <Play size={16} />
+          <strong>Try sample</strong>
+          <span>No account needed</span>
+          <ChevronRight size={15} />
+        </button>
+      </div>
+      <details className="lc-disclosure lc-advanced">
+        <summary>Advanced</summary>
+        {ready && (
+          <>
+            <p>
+              Choose from up to 30 senders in the last 100 messages, or enter one sender yourself.
+            </p>
+            <div className="lc-actions">
+              <button type="button" className="lc-btn" onClick={enterManually}>
+                Enter manually
+              </button>
+            </div>
+          </>
+        )}
+        {view.rules.trim() && (
+          <details className="lc-disclosure">
+            <summary>Vault rules</summary>
+            <pre>{view.rules}</pre>
+          </details>
+        )}
+        {source === 'whatsapp' && (
+          <details className="lc-disclosure">
+            <summary>Use a different WhatsApp connection</summary>
+            <ChooseFolder send={send} />
+            <details className="lc-disclosure">
+              <summary>Set up WhatsApp</summary>
+              <BridgeInstaller {...controls} editing={false} />
+            </details>
+          </details>
+        )}
+        {(source !== 'file' || ready) && (
+          <FeedFile
+            send={async (action) => {
+              const result = await send(action);
+              if (result?.file && source !== 'file') switchTo('file');
+              return result;
+            }}
+          />
+        )}
+      </details>
     </>
   );
 }
@@ -944,10 +1099,9 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
   const sample = spec.source === 'sample';
   return (
     <>
-      <div className="lc-slab">
-        <strong>{jobTitle(spec)}</strong>
-        <p>{sources[spec.source].label}</p>
-        <Senders spec={spec} />
+      <div className="lc-summary">
+        <strong>{jobTitle(spec)}</strong> · {sources[spec.source].label}
+        {!sample && <Senders spec={spec} />}
         {spec.source === 'outlook' && view.connected && <p>Signed in as {view.connected}</p>}
         {sample && (
           <p>
@@ -988,11 +1142,16 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
                   });
               }}
             >
-              {Object.entries(agents).map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
+              <option value="local">{agents.local}</option>
+              {(['codex', 'claude'] as const).map(
+                (agent) =>
+                  (view.cli[agent] || spec.agent === agent) && (
+                    <option key={agent} value={agent}>
+                      {agents[agent]}
+                      {view.cli[agent] ? ' · Installed' : ' · Unavailable'}
+                    </option>
+                  ),
+              )}
             </select>
           </label>
           {spec.agent !== 'local' && (
@@ -1010,6 +1169,20 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
             </label>
           )}
         </div>
+      )}
+      {!sample && (!view.cli.codex || !view.cli.claude) && (
+        <details className="lc-disclosure">
+          <summary>Add an AI provider</summary>
+          <p>
+            Install the{' '}
+            {!view.cli.codex && !view.cli.claude
+              ? 'Codex or Claude Code'
+              : view.cli.codex
+                ? 'Claude Code'
+                : 'Codex'}{' '}
+            command-line app, sign in and refresh.
+          </p>
+        </details>
       )}
       {spec.agent !== 'local' && (
         <div className="lc-inset">
@@ -1081,9 +1254,9 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
         <h3>Vault rules</h3>
         {view.rules.trim() ? <pre>{view.rules}</pre> : <p>This vault has no written rules.</p>}
         <p>
-          You’ll see up to 25 new entries per sender. The connector may read more to find them. This
-          includes messages about other topics. If you use remote embeddings, your provider can
-          receive the text of these notes.
+          {!sample &&
+            'Preview shows up to 25 new entries per person. Finding them may involve reading more messages, including other topics. '}
+          Remote embedding providers can receive note text if enabled.
         </p>
       </div>
     </>
@@ -1232,7 +1405,7 @@ function AccountTools({ view, busy, send }: Controls) {
           <p>
             This may interrupt other collections.{' '}
             {confirm === 'stopBridge'
-              ? 'This pauses all WhatsApp collections in this vault. To unpair, also remove the linked device in WhatsApp. Synced files stay on disk.'
+              ? 'This pauses all WhatsApp collections and automatic replies in this vault. To unpair, also remove the linked device in WhatsApp. Synced files stay on disk.'
               : 'To revoke access, also remove the app in your Microsoft account.'}
           </p>
           <div className="lc-actions">
@@ -1283,7 +1456,21 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
   const active = useRef(false);
   const send = useCallback(
     async (action: CollectionAction, quiet = false) => {
-      if (active.current) return;
+      // Reply stops must also work while an unrelated assistant request is pending.
+      if (active.current) {
+        if (action.type !== 'pauseReplies' && action.type !== 'removeReplies') return;
+        try {
+          const updated = await window.vault.collections(root, action);
+          setView(
+            (previous) =>
+              previous && { ...previous, replies: updated.replies, fault: updated.fault },
+          );
+          return updated;
+        } catch (e) {
+          setError(message(e));
+          return;
+        }
+      }
       const request = ++sequence.current;
       if (!quiet) {
         active.current = true;
@@ -1304,6 +1491,11 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                   : 'Up to date. No new entries.',
               );
           }
+          if (action.type === 'enableReplies') {
+            setNotice('Automatic replies enabled.');
+            requestAnimationFrame(() => heading.current?.scrollIntoView({ block: 'start' }));
+          }
+          if (action.type === 'removeReplies') setNotice('Automatic replies removed.');
           if (action.type === 'remove')
             setNotice('Collection removed. Your notes are still in the vault.');
           return result;
@@ -1330,19 +1522,25 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
     },
     [root],
   );
+  const initialSource = preset?.source;
   useEffect(() => {
-    void send({ type: 'list' }, true);
+    void send(
+      initialSource && canDetect(initialSource)
+        ? { type: 'detect', outlookOnly: initialSource === 'outlook' }
+        : { type: 'list' },
+      true,
+    );
     return () => {
       sequence.current++;
     };
-  }, [send]);
+  }, [send, initialSource]);
   useEffect(() => {
     if (!view || busy || error) return;
     let action: CollectionAction | undefined;
-    if (step === 'library' && view.jobs.length) action = { type: 'list' };
+    if (step === 'library' && (view.jobs.length || view.replies.length)) action = { type: 'list' };
     if (
-      step === 'source' &&
-      spec.source === 'whatsapp' &&
+      ((step === 'source' && spec.source === 'whatsapp') ||
+        (step === 'library' && view.chat?.plan.mode === 'replies')) &&
       view.pairing &&
       view.pairing !== 'connected'
     )
@@ -1364,12 +1562,21 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
       heading.current?.scrollIntoView({ block: 'start' });
     });
   };
-  const begin = async (choice: Preset, job?: JobView) => {
+  const begin = async (choice: Preset, job?: JobView, plan?: AssistantPlan) => {
+    if (view?.chat && !(await send({ type: 'resetChat' }))) return;
     if (!(await send({ type: 'cancel' }))) return;
     setPicker(undefined);
     setTarget(job);
-    setSpec(job?.spec ?? initial(choice));
+    const draft = initial(choice);
+    if (plan && choice.source !== 'sample') {
+      draft.project = plan.project;
+      draft.host = 'desktop';
+      draft.minutes = plan.minutes;
+    }
+    setSpec(job?.spec ?? draft);
     move('source');
+    if (!job && canDetect(choice.source))
+      await send({ type: 'detect', outlookOnly: choice.source === 'outlook' });
   };
   const change = (patch: Partial<CollectionSpec>) => {
     if (patch.source) setPicker(undefined);
@@ -1396,7 +1603,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!view || active.current) return;
+    if (!view || active.current || !showFooter) return;
     if (step === 'source') {
       const checked = normalise(spec);
       const issue = validate(checked, view, !!target);
@@ -1440,6 +1647,8 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
   };
   const controls = view && { view, busy: !!busy, send };
   const draft = { spec, editing: !!target, change };
+  const labels = { agents, intervals, senderLabel };
+  const showFooter = step !== 'source' || !!target || !!spec.scope;
   const current = step === 'library' ? 'Living Collections' : names[spec.kind];
   return (
     <div className="lc animate-fade">
@@ -1466,30 +1675,27 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
             className="lc-text"
             type="button"
             disabled={!!busy}
-            onClick={() => send({ type: 'list' })}
+            onClick={() =>
+              send(
+                step === 'source' && !target && !picker && !spec.scope && canDetect(spec.source)
+                  ? { type: 'detect', outlookOnly: spec.source === 'outlook' }
+                  : { type: 'list' },
+              )
+            }
           >
             <RefreshCw size={14} />
             Refresh
           </button>
         </div>
-        {step === 'library' ? (
-          <p className="lc-lede">
-            Choose whose messages to follow and where to save their updates.
+        {step === 'library' ? null : (
+          <h1 tabIndex={-1} ref={heading}>
+            {current}
+          </h1>
+        )}
+        {view?.fault && (
+          <p role="alert" className="lc-warning">
+            {view.fault}
           </p>
-        ) : (
-          <>
-            <h1 tabIndex={-1} ref={heading}>
-              {current}
-            </h1>
-            <ol className="lc-steps">
-              {Object.entries(steps).map(([key, label], i) => (
-                <li key={key} aria-current={step === key ? 'step' : undefined}>
-                  <span>{i + 1}</span>
-                  {label}
-                </li>
-              ))}
-            </ol>
-          </>
         )}
         {error && (
           <div ref={alert} role="alert" tabIndex={-1} className="lc-warning">
@@ -1504,21 +1710,49 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
         {((!view && !error) || busy) && (
           <p className="lc-pending" role="status">
             <Loader2 size={16} className="animate-spin" />
-            {busy === 'installBridge'
-              ? 'Installing the bridge. This may take several minutes…'
-              : busy === 'discover'
-                ? 'Looking for recent senders…'
-                : busy === 'preview'
-                  ? 'Preparing your preview…'
-                  : busy === 'run'
-                    ? 'Checking messages…'
-                    : 'Working…'}
+            {busy === 'chat'
+              ? 'Preparing your plan…'
+              : busy === 'detect'
+                ? 'Checking connections…'
+                : busy === 'installBridge'
+                  ? 'Installing the bridge. This may take several minutes…'
+                  : busy === 'discover'
+                    ? 'Looking for recent senders…'
+                    : busy === 'preview'
+                      ? 'Preparing your preview…'
+                      : busy === 'run'
+                        ? 'Checking messages…'
+                        : 'Working…'}
           </p>
         )}
         {view &&
           controls &&
           (step === 'library' ? (
             <>
+              <CollectionChat
+                {...controls}
+                {...labels}
+                connection={
+                  <>
+                    <WhatsApp {...controls} editing={false} />
+                    <details className="lc-disclosure">
+                      <summary>Advanced</summary>
+                      <ChooseFolder send={send} />
+                    </details>
+                  </>
+                }
+                notes={(plan) =>
+                  void begin({ kind: plan.kind, source: plan.source }, undefined, plan)
+                }
+              />
+              {view.replies.length > 0 && (
+                <section>
+                  <h2>Automatic replies · {view.replies.length}</h2>
+                  {view.replies.map((job) => (
+                    <InstalledReply key={job.id} {...controls} {...labels} time={time} job={job} />
+                  ))}
+                </section>
+              )}
               {view.running && (
                 <p role="status" className="lc-hint">
                   {view.running}
@@ -1538,15 +1772,21 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                   ))}
                 </section>
               )}
-              <Library begin={begin} />
-              <AccountTools {...controls} />
+              {!view.chat && <Library begin={begin} />}
+              {!view.chat && <AccountTools {...controls} />}
             </>
           ) : (
             <form onSubmit={submit}>
               <fieldset disabled={!!busy} className="lc-form">
-                <legend>
+                <legend className="lc-instructions">
                   {step === 'source'
-                    ? 'Choose a source and senders'
+                    ? target
+                      ? 'Check your connection'
+                      : picker
+                        ? 'Choose people'
+                        : spec.source === 'sample'
+                          ? 'Try it with sample messages'
+                          : 'Where are your messages?'
                     : step === 'settings'
                       ? 'How should updates run?'
                       : 'Review note changes'}
@@ -1593,31 +1833,33 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                       This preview has expired. Go back and preview the changes again.
                     </p>
                   ))}
-                <div className="lc-footer">
-                  {step !== 'source' && (
+                {showFooter && (
+                  <div className="lc-footer">
+                    {step !== 'source' && (
+                      <button
+                        type="button"
+                        className="lc-text"
+                        onClick={() => move(step === 'settings' ? 'source' : 'settings')}
+                      >
+                        <ArrowLeft size={15} /> Back
+                      </button>
+                    )}
                     <button
-                      type="button"
-                      className="lc-text"
-                      onClick={() => move(step === 'settings' ? 'source' : 'settings')}
+                      type="submit"
+                      className="lc-btn lc-primary lc-end"
+                      disabled={step === 'preview' && !view.preview}
                     >
-                      <ArrowLeft size={15} /> Back
+                      {step === 'source'
+                        ? 'Continue'
+                        : step === 'settings'
+                          ? 'Preview changes'
+                          : target
+                            ? 'Save changes'
+                            : 'Install collection'}
+                      <ArrowRight size={15} />
                     </button>
-                  )}
-                  <button
-                    type="submit"
-                    className="lc-btn lc-primary lc-end"
-                    disabled={step === 'preview' && !view.preview}
-                  >
-                    {step === 'source'
-                      ? 'Continue'
-                      : step === 'settings'
-                        ? 'Preview changes'
-                        : target
-                          ? 'Save changes'
-                          : 'Install collection'}
-                    <ArrowRight size={15} />
-                  </button>
-                </div>
+                  </div>
+                )}
               </fieldset>
             </form>
           ))}

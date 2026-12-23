@@ -262,3 +262,15 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The hook startup guard looked for collections/model.ts at the source root.
 **Why:** The import walker assumed every local file lived in a single directory.
 **Fix / Correct approach:** Resolve both sibling and parent imports from each module’s directory. Keep the positive barrel check and the lightweight hook check together.
+
+## Keep reply controls independent of collection state (2026-12-23)
+
+**What went wrong:** A damaged notes schedule could prevent the library from showing the stop controls for an otherwise valid reply job.
+**Why:** The view loaded both schedules together while the timer ran replies first.
+**Fix / Correct approach:** Show each schedule independently, suppress sends if the notes state cannot be checked, and handle pause and removal during a run. Test a damaged schedule after enabling with a simulated sender.
+
+## Bind approval to the complete action (2026-12-23)
+
+**What went wrong:** The first reply validator treated names as safe text. A suggested name could add a commitment to a reply. An account or rules change between checks could also expose a message to a second model call.
+**Why:** Draft fields were trusted for more than display and the first guard was reused across asynchronous boundaries.
+**Fix / Correct approach:** Restrict every outgoing clause, including salutations. Keep routing outside the model. Recheck before each disclosure and at delivery, with a durable event reservation before the network write.

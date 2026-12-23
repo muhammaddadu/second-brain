@@ -151,28 +151,50 @@ A hook never fails your session: unrecognised payloads, missing transcripts, and
 
 Open **Living Collections → Try sample** to see what three fictional messages would add to your vault. You can read the preview without connecting an account or saving a note. If you install the sample, follow the link from Rowan’s note to the Trail guide. Remove the collection when you’re done. The notes stay in your vault.
 
+### Start with a conversation
+
+If Codex CLI or Claude Code is installed and signed in, try “Keep notes on the people helping with my walking guide. Check WhatsApp every 15 minutes.” Answer the follow-up question or ask for a change. Choose the source, confirm the people and check the schedule. You can also set up notes directly from the library without AI.
+
+The assistant receives what you type, the latest draft, its last question and any note line you choose to share. Its provider may process this information online and charge for usage. Keep credentials and personal identifiers out of chat. Select the actual people in the app. A chat request alone can’t enable anything.
+
 ### Choose who to include
 
 1. Open **Living Collections** and choose People, Projects or both. Connect one of the sources below.
-2. Enter one sender or choose **Find recent senders**. This looks at the sender details on up to 100 incoming messages from the last seven days. You’ll see up to 30 suggestions. WhatsApp and Outlook use headers for this step. A JSON feed is parsed locally.
+2. Select **Choose people**, or enter one sender under **Advanced**. This looks at the sender details on up to 100 incoming messages from the last seven days. You’ll see up to 30 suggestions. WhatsApp and Outlook use headers for this step. A JSON feed is parsed locally.
 3. Choose up to eight people. Check their IDs, especially if two names match. Edit the suggested names and choose a shared project. You can set up another collection for a different project.
 4. Choose how far back to look on the first run (1, 7 or 30 days). **This includes messages about other topics from the same people.** Only include correspondence you have permission to keep. New senders never join automatically.
 5. Choose how and when to check for updates. Read the vault rules and preview the additions. If any import would break a rule, cancel it. The app can detect that the rules changed. You decide what they allow.
 
 ### Connect WhatsApp
 
-The [unofficial WhatsApp bridge](https://github.com/verygoodplugins/whatsapp-mcp/tree/26c695714eac2e0227b0dfd29a218edd0cf68e5b) has broad access to your account and can sync other chats to this computer. Use a trusted machine and a separate store for each account. Second Brain reads incoming text from the direct chats you select. It has no send action.
+The [unofficial WhatsApp bridge](https://github.com/verygoodplugins/whatsapp-mcp/tree/26c695714eac2e0227b0dfd29a218edd0cf68e5b) has broad access to your account and can sync other chats to this computer. Use a trusted machine and a separate store for each account. Second Brain reads incoming text from the direct chats you select. Collecting notes never sends replies. Sending needs its own approval below.
 
-1. If you already run the compatible bridge on local port 8080, choose its folder containing `store` and leave it running. Otherwise install Git, Go 1.26+ and a C compiler for CGO (Xcode command line tools on macOS, GCC on Linux or MinGW-w64 GCC on Windows).
-2. For a new bridge, choose **Set up a new bridge → Install and start bridge**. Second Brain downloads and builds the pinned version and starts it on local port 18743.
+1. Second Brain checks common install locations and folders you previously chose. If WhatsApp shows **Connected**, choose people. If it’s offline, start your existing bridge and check again. If you have several copies, open **Advanced** and choose the folder containing `store`. Run the compatible `whatsapp-bridge` executable from that folder on local port 8080. Leave it running.
+2. For a new connection install Git, Go 1.26+ and a C compiler for CGO (Xcode command line tools on macOS, GCC on Linux or MinGW-w64 GCC on Windows).
+   Choose **Set up WhatsApp → Install and start syncing**. Second Brain downloads and builds the pinned version and starts it on local port 18743.
 3. On your phone, open **WhatsApp → Linked devices → Link a device**. Scan the QR code in Second Brain. Use Reconnect if the code expires.
 4. Pick a direct chat or enter an international number or exact direct chat ID. If you pair again, use the original account for that store.
 
 Stopping the managed bridge leaves its files on disk. To revoke access, unlink the device in WhatsApp.
 
+### Automatic WhatsApp replies
+
+Try “Reply to simple thank-yous in a warm, informal way. Keep it short. Skip questions and anything about money or work. Check every 15 minutes.” Tell the assistant what to change until the examples sound like you.
+
+1. Select **Check WhatsApp → Choose person**. Check the phone number. Only a direct phone contact can receive automatic replies. Groups and private WhatsApp IDs are excluded.
+2. Optionally open **Personalise using a person note**. You can read suggestions from that person’s existing collection in this vault. Pick one line and send it with your request to adapt the style. The assistant uses it to suggest wording. Later edits to the note won’t change your approved replies.
+3. Select **Review replies**. Read the examples, including when to stay silent. Strict covers simple thanks. Cautious adds greetings. Balanced also allows a few acknowledgements, check-ins and availability questions. The supported phrases are mainly English. Requests, commitments, instructions and sensitive topics are outside the allowed replies. Choose a narrower rule if you prefer.
+4. Check the sending account in WhatsApp’s Linked devices, the recipient, AI provider, timing and vault rules. **Enable automatic replies** authorises unattended sends for this person. There’s no approval prompt per message. Leave this vault active in Second Brain and the bridge running. Use only one computer for this schedule.
+
+Each check looks for a single new direct message since activation or the previous check. It skips media, quotes, retractions, unclear senders and messages older than 20 minutes. Longer check intervals can miss messages. The selected CLI can send up to 100 characters of an eligible message, the approved style, rules and candidate wording to its provider twice. Both checks must agree. The app can choose among approved variations. It can’t compose new wording at send time.
+
+The app checks again for a newer reply from you before sending. It waits at least 30 minutes between automatic replies to that person and allows at most six attempts in 24 hours. The unofficial bridge can miss events or present a business template as ordinary text. A message could arrive between the last check and sending. Skip automation for anyone where even a short mistaken reply could cause harm.
+
+**Pause replies** stops new attempts. It can’t recall a send already underway. Check WhatsApp for skipped messages or uncertain delivery. After an outage, reconnect the same account, check your provider sign-in and resume. There’s no catch-up send. Remove the schedule and start a new conversation to change approved rules. If you moved the vault, the app asks before replacing an existing schedule for the same number. Check your phone before replacing it. Removing a schedule keeps the repeat-send protections.
+
 ### Connect Outlook
 
-Outlook needs a Microsoft Entra public client. The delegated Mail.Read permission covers your mailbox. Second Brain requests the subject and a short preview of matching Inbox messages. Your organisation may restrict device sign-in.
+Outlook on your computer and a saved Second Brain sign-in are separate. Outlook needs a Microsoft Entra public client. The delegated Mail.Read permission covers your mailbox. Second Brain requests the subject and a short preview of matching Inbox messages. Your organisation may restrict device sign-in.
 
 1. In **Entra → App registrations**, choose or register an app that supports organisational and personal accounts. Allow public client flows and add delegated Microsoft Graph permissions for User.Read and Mail.Read.
 2. Enter only the application ID in Second Brain. Choose **Sign in with Microsoft** and follow the [device sign-in steps](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code). Check the account and permissions, including offline access for future runs.
@@ -182,7 +204,7 @@ Disconnect clears the saved login for this vault. To revoke access, remove conse
 
 ### Use a JSON feed
 
-Choose a local JSON file under 2 MB with up to 5,000 entries. For example, replace the date below with one in your chosen time window.
+Open **Advanced** and choose a local JSON file under 2 MB with up to 5,000 entries. For example, replace the date below with one in your chosen time window.
 
 ```json
 [{"id":"msg1","sender":"rowan","at":"2026-12-23T09:00:00Z","text":"The footbridge is open."}]

@@ -2,6 +2,10 @@ import { lstat, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { bridgeRequest } from './bridge-transport.js';
+
+export { BridgeVerificationError } from './bridge-transport.js';
+
 import { CollectionError, collectionSpec, digest, type Entry, feed } from './model.js';
 
 export async function readFeed(file: string): Promise<Entry[]> {
@@ -57,6 +61,7 @@ export function feedContacts(entries: Entry[], since: number): Contact[] {
 export interface Bridge {
   directory: string;
   port: number;
+  pid?: number;
 }
 async function storeFile(bridge: Bridge, name: string) {
   const directory = join(bridge.directory, 'store');
@@ -77,34 +82,28 @@ const connection = z.object({
   qrCode: z.string().max(4096).nullish(),
   state: z.string(),
 });
-export async function bridgeStatus(bridge: Bridge, reconnect = false) {
+function checkedBridge(bridge: Bridge) {
   if (bridge.port !== 8080 && bridge.port !== 18743)
     throw new CollectionError('Unsupported bridge port.');
-  const address = `http://127.0.0.1:${bridge.port}/api/connection`;
-  const probe = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(3000) });
-  if (
-    probe.status !== 401 ||
-    probe.headers.get('www-authenticate') !== 'Bearer realm="whatsapp-bridge"' ||
-    (await probe.text()).trim() !== 'Unauthorized'
-  )
-    throw new CollectionError(
-      'No supported bridge responded. Start the WhatsApp MCP bridge first.',
-    );
-  const path = await storeFile(bridge, '.bridge-token');
-  const token = (await readFile(path, 'utf8')).trim();
-  if (!/^[0-9a-f]{64}$/i.test(token))
-    throw new CollectionError('Use the current WhatsApp MCP bridge and its own token file.');
-  const result = await fetch(address + (reconnect ? '/reconnect' : ''), {
-    method: reconnect ? 'POST' : 'GET',
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!result.ok)
-    throw new CollectionError(
-      'Connection refused. Check the bridge folder and restart the bridge.',
-    );
-  return connection.parse(await result.json());
+  return async () => {
+    const path = await storeFile(bridge, '.bridge-token');
+    if ((await lstat(path)).size > 128) throw new CollectionError('Invalid bridge token.');
+    const token = (await readFile(path, 'utf8')).trim();
+    if (!/^[0-9a-f]{64}$/i.test(token))
+      throw new CollectionError('Use the current WhatsApp MCP bridge and its own token file.');
+    return token;
+  };
+}
+
+export async function bridgeStatus(bridge: Bridge, reconnect = false) {
+  const result = await bridgeRequest(
+    bridge,
+    reconnect ? 'reconnect' : 'status',
+    checkedBridge(bridge),
+  );
+  const parsed = connection.safeParse(result);
+  if (!parsed.success) throw new CollectionError('Unexpected WhatsApp bridge status.');
+  return parsed.data;
 }
 
 async function bridgeDatabase<T>(
@@ -161,6 +160,116 @@ export async function bridgeRows(bridge: Bridge, scope: string, since: number) {
       rows.map((r) => ({ ...r, at: new Date(Number(r.stamp) * 1000).toISOString() })),
     );
   });
+}
+
+// LIDs can be re-keyed to a different chat by the bridge during send.
+// Only an exact phone JID has a stable, observable outgoing-message history.
+export const directRecipient = /^[1-9]\d{0,14}@s\.whatsapp\.net$/;
+
+export interface ReplyWindow {
+  incoming: { id: string; at: number; text: string } | null;
+  blocked: boolean;
+  lastOwn: number;
+  reason?: 'scope' | 'ambiguous' | 'deleted' | 'outgoing' | 'sender' | 'unsupported';
+}
+
+export async function replyWindow(
+  bridge: Bridge,
+  scope: string,
+  since?: number,
+): Promise<ReplyWindow> {
+  if (!directRecipient.test(scope))
+    return { incoming: null, blocked: true, lastOwn: 0, reason: 'scope' };
+  if (since !== undefined && (!Number.isSafeInteger(since) || since < 0))
+    throw new CollectionError('Invalid reply checkpoint.');
+  return bridgeDatabase(bridge, 'messages.db', (db) => {
+    // One SQLite snapshot. Do not discard an intervening sent/retracted/non-text row
+    // and accidentally act on a previous message. Only return the latest inbound body.
+    const row = db
+      .prepare(`
+      WITH scoped AS (
+        SELECT rowid AS rid, CAST(round(unixepoch(timestamp,'subsec') * 1000) AS INTEGER) AS at,
+          is_from_me AS own
+        FROM messages WHERE chat_jid=?
+      ), summary AS (
+        SELECT max(at) AS latest, coalesce(max(at) FILTER (WHERE own=1),0) AS lastOwn,
+          count(*) FILTER (WHERE at IS NULL) AS invalid,
+          count(*) FILTER (WHERE at > ? AND own=0) AS inbound
+        FROM scoped
+      ), observed AS (
+        SELECT rid,at,own,deleted_at IS NOT NULL AS deleted,sender IS ? AS reliable,
+          quoted_message_id IS NOT NULL OR media_type IS NOT '' OR own IS NULL OR own NOT IN (0,1)
+            OR typeof(content) <> 'text' OR trim(content) = '' OR content LIKE '📇 %'
+            OR instr(content,char(0)) OR length(content)>16000
+            OR length(id) NOT BETWEEN 1 AND 512 OR id IS NULL AS unsupported
+        FROM scoped JOIN messages ON messages.rowid=rid
+        WHERE at > ?
+      )
+      SELECT summary.*, own,deleted,reliable,unsupported,count(*) OVER () AS ties,
+        EXISTS (SELECT 1 FROM observed WHERE deleted OR unsupported OR (own=0 AND NOT reliable)) AS mixed,
+        CASE WHEN own=0 AND NOT deleted AND reliable AND NOT unsupported THEN
+          (SELECT content FROM messages WHERE rowid=rid) END AS text,
+        (SELECT id FROM messages WHERE rowid=rid) AS id
+      FROM summary LEFT JOIN observed ON at=latest LIMIT 1
+    `)
+      .get(scope, since ?? null, scope.split('@')[0] ?? '', since ?? 0);
+    if (!row || typeof row.lastOwn !== 'number')
+      throw new CollectionError('Unreadable reply window.');
+    const lastOwn = row.lastOwn;
+    const blocked = (reason: NonNullable<ReplyWindow['reason']>): ReplyWindow => ({
+      incoming: null,
+      blocked: true,
+      lastOwn,
+      reason,
+    });
+    if (row.invalid || row.ties !== 1) return blocked('ambiguous');
+    if (row.latest === null || (typeof row.latest === 'number' && row.latest <= (since ?? 0)))
+      return { incoming: null, blocked: false, lastOwn };
+    if (row.own === 1) return blocked('outgoing');
+    if (row.deleted) return blocked('deleted');
+    if (!row.reliable) return blocked('sender');
+    if (
+      row.unsupported ||
+      row.mixed ||
+      typeof row.id !== 'string' ||
+      !row.id.trim() ||
+      typeof row.text !== 'string' ||
+      !row.text.trim() ||
+      typeof row.latest !== 'number' ||
+      row.latest <= 0 ||
+      row.latest > Date.now()
+    )
+      return blocked('unsupported');
+    if (typeof row.inbound !== 'number' || row.inbound > 1) return blocked('ambiguous');
+    return { incoming: { id: row.id, at: row.latest, text: row.text }, blocked: false, lastOwn };
+  });
+}
+
+export async function sendDirectReply(
+  bridge: Bridge,
+  scope: string,
+  text: string,
+  beforeSend: () => Promise<void>,
+): Promise<void> {
+  if (
+    !directRecipient.test(scope) ||
+    !text.trim() ||
+    text.length > 4096 ||
+    text.includes('\0') ||
+    typeof beforeSend !== 'function'
+  )
+    throw new CollectionError('Choose a direct WhatsApp recipient and a text reply.');
+  const result = await bridgeRequest(
+    bridge,
+    { recipient: scope, message: text, beforeSend },
+    checkedBridge(bridge),
+  );
+  const confirmation = z.object({
+    success: z.literal(true),
+    message: z.literal(`Message sent to ${scope}`),
+  });
+  if (!confirmation.safeParse(result).success)
+    throw new CollectionError('Reply delivery uncertain. Check WhatsApp before proceeding.');
 }
 
 const login = 'https://login.microsoftonline.com/common/oauth2/v2.0/';
@@ -334,8 +443,12 @@ export async function bridgeAccount(bridge: Bridge) {
   return bridgeDatabase(bridge, 'whatsapp.db', (db) => {
     const rows = db.prepare('SELECT jid FROM whatsmeow_device LIMIT 2').all();
     const id = rows[0]?.jid;
-    if (rows.length !== 1 || typeof id !== 'string' || !id)
+    const phone =
+      typeof id === 'string'
+        ? /^([1-9]\d{0,14})(?::\d+)?@s\.whatsapp\.net$/.exec(id)?.[1]
+        : undefined;
+    if (rows.length !== 1 || !phone)
       throw new CollectionError('Choose a bridge with exactly one linked account.');
-    return digest(id.split(':')[0] ?? id);
+    return digest(phone);
   });
 }

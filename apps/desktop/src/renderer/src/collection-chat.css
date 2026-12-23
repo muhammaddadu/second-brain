@@ -1,0 +1,201 @@
+.lc-chat {
+  min-width: 0;
+  margin: 18px 0 32px;
+}
+.lc-composer {
+  border: 1px solid var(--lc-line);
+  background: var(--raised);
+  padding: 16px 18px 12px;
+  border-radius: 15px;
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.lc-composer:focus-within {
+  border-color: var(--lc-rust);
+  box-shadow: 0 0 0 2px var(--lc-peach);
+}
+.lc-composer textarea {
+  resize: vertical;
+  display: block;
+  line-height: 1.45;
+  font-size: 16px;
+  width: 100%;
+  min-height: 48px;
+  color: var(--ink);
+  outline: none;
+}
+.lc-composer textarea::placeholder {
+  color: var(--lc-quiet);
+}
+.lc-composer .lc-row {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.lc-composer .lc-row select {
+  background: var(--raised);
+  min-height: 32px;
+  padding-inline: 4px;
+}
+.lc-composer :where(.lc-row) button {
+  padding: 8px 14px;
+}
+.lc-chat .lc-chat-privacy {
+  font-size: 12px;
+  margin-top: 10px;
+}
+.lc-shortcuts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.lc-shortcuts button {
+  background: transparent;
+  color: var(--lc-quiet);
+}
+.lc-shortcuts svg {
+  color: var(--lc-rust);
+}
+.lc-shortcuts :where(button + button) svg {
+  color: var(--lc-leaf);
+}
+.lc-dialogue {
+  margin-bottom: 16px;
+}
+.lc-dialogue .lc-mine {
+  margin: 14px 0 14px auto;
+  padding: 9px 14px;
+  max-width: 90%;
+  width: fit-content;
+  border-radius: 12px 12px 3px 12px;
+  background: var(--lc-soft);
+  white-space: pre-wrap;
+}
+.lc-dialogue .lc-answer {
+  color: var(--ink);
+  font-size: 16px;
+  max-width: 68ch;
+  white-space: pre-wrap;
+}
+.lc-chat-next,
+.lc-reply-target {
+  margin-block: 14px;
+}
+.lc-reply-target,
+.lc-confirm {
+  font-size: 14px;
+  padding: clamp(14px, 3cqw, 24px);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.lc-reply-target > strong svg {
+  display: inline-block;
+  vertical-align: text-bottom;
+}
+.lc-reply-target p + button {
+  margin-top: 14px;
+}
+.lc-pick-recipient,
+.lc-context,
+.lc-attached {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px;
+  border-radius: 7px;
+}
+.lc-pick-recipient:hover,
+.lc-context:where(:hover),
+.lc-attached {
+  background: var(--lc-soft);
+}
+.lc-attached {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.lc-context {
+  border: 1px solid var(--edge);
+  margin-top: 8px;
+}
+.lc-confirm {
+  margin-top: 12px;
+}
+.lc-confirm h2:focus {
+  outline: none;
+}
+.lc-confirm .lc-footer {
+  background: transparent;
+}
+.lc-policy .lc-policy-meta {
+  font-weight: 600;
+  color: var(--lc-leaf);
+}
+.lc-policy dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 18px;
+  margin-block: 14px;
+}
+.lc-policy dt {
+  font-weight: 600;
+}
+.lc-policy dd {
+  min-width: 0;
+}
+.lc-policy h3 {
+  margin-top: 18px;
+}
+.lc-rule-list {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.lc-rule-list li {
+  border-top: 1px solid var(--edge);
+  padding-block: 10px;
+}
+.lc-rule-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+}
+.lc-rule-example span {
+  padding: 8px 10px;
+  background: var(--lc-soft);
+  border-radius: 10px 10px 10px 2px;
+}
+.lc-answers {
+  display: grid;
+  gap: 5px;
+}
+.lc-answers span {
+  border-radius: 10px 10px 2px 10px;
+  background: var(--lc-sage);
+}
+.lc-silent {
+  list-style: disc;
+  margin: 8px 0 14px 20px;
+}
+@container collections (max-width: 480px) {
+  .lc-shortcuts button {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .lc-rule-example {
+    grid-template-columns: auto;
+  }
+  .lc-rule-example svg {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .lc-composer {
+    padding: 12px;
+  }
+  .lc-policy dl {
+    gap: 6px 10px;
+  }
+}
