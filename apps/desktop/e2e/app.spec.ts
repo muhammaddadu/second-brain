@@ -15,13 +15,8 @@ import {
   serializeNote,
   writeNote,
 } from '@brain/core';
-import {
-  type ElectronApplication,
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from '@playwright/test';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
 const NOTE_PATH = 'Journal/2026-07-07.note.json';
@@ -108,7 +103,7 @@ test('opens the vault, navigates the tree, and shows a note', async () => {
 });
 
 test('edits in the editor persist to the note file, metadata intact', async () => {
-  await window.getByRole('button', { name: '2026-07-07' }).click();
+  await openNote('Journal', '2026-07-07');
 
   // Place the cursor in the existing paragraph and append text.
   await window.getByText('Shipped the vault core.').click();

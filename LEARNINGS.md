@@ -280,3 +280,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** A plausible reply to a stranger passed two model checks even though the answer had no supporting history. A newly synced conversation could also appear new before its older messages arrived.
 **Why:** Two calls can make the same mistake. The latest message alone cannot establish the start of a conversation, the age of an entire burst or which account wrote older messages.
 **Fix / Correct approach:** Verify the sender and owner throughout the scoped thread. Check the earliest chat and burst timestamps again before disclosing context or sending. Exclude generated messages from writing examples and omit unrelated People note lines. Require clarification or silence for questions without owner history. Test with a real model on synthetic conversations and an intentionally overconfident reviewer.
+
+## Start Electron tests without activating the desktop (2026-12-23)
+
+**What went wrong:** The default Playwright suite opened visible windows. Hiding the window in Electron still allowed brief Dock registration before the main script ran. A targeted editing test also relied on a previous test expanding its folder.
+**Why:** macOS registers the application bundle before Electron runs JavaScript. The full suite masked the implicit navigation dependency.
+**Fix / Correct approach:** Set LSUIElement on a disposable test launcher before startup and keep test windows hidden with rendering enabled. Use the shared launcher for screenshots too. Keep native Dock testing explicit. Open the folder in the editing test itself so it works in isolation.

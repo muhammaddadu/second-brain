@@ -32,7 +32,7 @@ Run from the repo root. Package manager is **pnpm** (`pnpm install` first). Scri
 | `pnpm lint` | Biome lint + format check (`biome check .`) — `pnpm format` to auto-fix |
 | `pnpm typecheck` | `tsc --noEmit` in every package |
 | `pnpm test` | Vitest unit tests in every package |
-| `pnpm test:e2e` | Desktop Playwright E2E — builds the app, drives real Electron (needs a display) |
+| `pnpm test:e2e` | Desktop Playwright E2E with hidden Electron windows by default. Use Xvfb on Linux without a display. See [testing](docs/guides/getting-started.md) for the opt-in macOS Dock check. |
 | `pnpm build` | Build every package (core → `dist/` via `tsc`; desktop → `out/` via electron-vite; web → `dist/`) |
 
 Point the app at a scratch vault with `BRAIN_VAULT=/path/to/vault pnpm dev` (otherwise it shows the first-run welcome screen: create a fresh vault, open a folder, or reopen a recent one).

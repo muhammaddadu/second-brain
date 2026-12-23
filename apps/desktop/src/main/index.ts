@@ -112,6 +112,10 @@ const APP_NAME = 'Second Brain';
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024; // reject absurdly large drops with a clear message
 
 const isMac = process.platform === 'darwin';
+// Keep Playwright's real renderer running without taking over the user's desktop.
+// Installed builds must ignore this switch, even if launched from a test shell.
+const backgroundTest = !app.isPackaged && process.env.BRAIN_E2E_BACKGROUND === '1';
+if (backgroundTest && isMac) app.setActivationPolicy('accessory');
 const isWin = process.platform === 'win32';
 
 // Set the app name before anything reads it, so the macOS menu/About/Quit say "Second Brain",
@@ -814,13 +818,14 @@ function createWindow(): void {
     webPreferences: {
       // electron-vite emits the preload as ESM (.mjs) in this "type": "module" package.
       preload: join(__dirname, '../preload/index.mjs'),
+      backgroundThrottling: !backgroundTest,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
     },
   });
 
-  window.once('ready-to-show', () => window.show());
+  if (!backgroundTest) window.once('ready-to-show', () => window.show());
 
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -864,6 +869,7 @@ function leaveEditor() {
 
 app.on('window-all-closed', () => {
   leaveEditor();
+  if (isMac && backgroundTest) return; // Do not start the native menu helper in hidden runs.
   if (isMac) enterMenuBar();
   else app.quit();
 });

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const run = promisify(execFile);
 const main = fileURLToPath(new URL('../out/main/index.js', import.meta.url));

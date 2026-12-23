@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const outDir = process.argv[2] ?? join(tmpdir(), 'brain-shots');
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
@@ -19,7 +19,7 @@ async function main() {
   // No BRAIN_VAULT → first-run welcome screen, so we can shoot onboarding too.
   const app = await electron.launch({
     args: [mainEntry, `--user-data-dir=${userData}`],
-    env: { ...process.env, BRAIN_HOME: vaultRoot },
+    env: { ...process.env, BRAIN_E2E_BACKGROUND: '1', BRAIN_HOME: vaultRoot },
   });
   const win = await app.firstWindow();
   await win.waitForLoadState('domcontentloaded');

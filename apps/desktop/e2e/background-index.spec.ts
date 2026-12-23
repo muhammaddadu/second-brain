@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
 
@@ -157,6 +158,10 @@ test('a stalled provider does not hold up file changes or keyword search, and re
 
 test('macOS moves the closed editor out of the Dock and reopens the same vault', async () => {
   test.skip(process.platform !== 'darwin');
+  test.skip(
+    process.env.BRAIN_E2E_BACKGROUND === '1',
+    'A real Dock and menu-bar transition requires BRAIN_E2E_HEADED=1.',
+  );
   const dir = await mkdtemp(join(tmpdir(), 'brain-menu-'));
   const root = join(dir, 'vault');
   await mkdir(root);

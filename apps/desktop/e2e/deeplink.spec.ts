@@ -7,7 +7,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ElectronApplication, _electron as electron, expect, test } from '@playwright/test';
+import { type ElectronApplication, expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
 
@@ -33,4 +34,12 @@ test.afterAll(async () => {
 test('launching with --route=settings opens directly to the Settings page', async () => {
   const window = await app.firstWindow();
   await expect(window.getByTestId('settings-page')).toBeVisible({ timeout: 8000 });
+  if (process.env.BRAIN_E2E_BACKGROUND === '1') {
+    expect(
+      await app.evaluate(({ app, BrowserWindow }) => ({
+        dock: app.dock?.isVisible() ?? false,
+        visible: BrowserWindow.getAllWindows().some((win) => win.isVisible() || win.isFocused()),
+      })),
+    ).toEqual({ dock: false, visible: false });
+  }
 });

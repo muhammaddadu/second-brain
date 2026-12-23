@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 test('install, preview, recover and remove a scoped collection without losing a manual edit', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'brain collections '));

@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 test('review a CLI lesson, recall it in a fresh agent session and withdraw it', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'brain-review-'));

@@ -32,7 +32,9 @@ After the build, run `BRAIN_VAULT=/absolute/path/to/a/scratch-vault pnpm dev`. C
 - `pnpm dev` — launches the desktop app with HMR. On first run it shows the welcome screen (create a fresh vault in one click, open a folder, or reopen a recent one). To skip setup and point at a specific vault: `BRAIN_VAULT=/path/to/vault pnpm dev`.
 - `pnpm dev:web` — marketing one-pager (`apps/web`) at http://localhost:5173.
 - `pnpm test` — one-shot Vitest run across the workspace (core unit tests).
-- `pnpm test:e2e` — builds the app and drives real Electron with Playwright (needs a display).
+- `pnpm test:e2e` builds the app and runs Playwright with hidden Electron windows. The renderer, preload, IPC and file operations are real. On Linux without a display use `xvfb-run --auto-servernum pnpm test:e2e`, as in CI.
+- After building, run one spec with `pnpm --filter @brain/desktop exec playwright test collections.spec.ts`. It also runs in the background. Rebuild if you changed application code.
+- On macOS the test runner uses a disposable copy of the development Electron bundle so it can start without a Dock icon. The native Dock and menu bar test needs a visible session and stays out of the background run. When a visible test is appropriate, use `BRAIN_E2E_HEADED=1 pnpm --filter @brain/desktop exec playwright test background-index.spec.ts -g 'macOS moves'`. The installed app ignores the test setting.
 - `pnpm format` — apply Biome formatting fixes.
 
 ## Fix a Markdown header

@@ -7,13 +7,8 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  type ElectronApplication,
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from '@playwright/test';
+import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 const mainEntry = fileURLToPath(new URL('../out/main/index.js', import.meta.url));
 

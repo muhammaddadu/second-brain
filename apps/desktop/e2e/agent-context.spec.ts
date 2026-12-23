@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { electron } from './electron.mjs';
 
 test('connects a temporary Codex profile, shares only selected context and removes only its own hooks', async () => {
   test.skip(process.platform === 'win32', 'Desktop connections use a POSIX runner.');
