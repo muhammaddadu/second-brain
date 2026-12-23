@@ -256,10 +256,36 @@ People and Projects are ordinary notes with titles and tags. A person path ends 
 
 In JSON metadata or Markdown frontmatter, `livingCollection` is a path fingerprint and each `LC-<24 hex digits>` field is a message reference derived from the account, sender and stable source ID. Its value records the contributor with identity suffix, source and UTC timestamp. Keep these fields when editing. They prevent replay after interruption or reinstallation. They are identifiers, not credentials. Source text is untrusted. Excerpts or agent summaries, links and writing-style counts are editable content. Source edits and deletions never propagate backwards.
 
-The local application profile holds version 1 `collections-<vault key>.json` per vault root and filesystem identity. It stores the authorised spec, binding, account and rules fingerprints, paths, pause state, timestamps, message keys, per-person counts and latest error. The profile also holds a SQLite execution lock, short-lived external requests and separately encrypted Outlook credentials. A managed WhatsApp bridge has its own local store, shared by this app profile. Protect both profile and vault. Never put the bridge store in a vault.
+#### Note schedules and audiences
 
-A successful run saves the checkpoint after all writes. There is a two-day overlap for late items within the approved history. Older late deliveries can be missed. Unchanged keys are skipped. A crash between two atomic files may leave some additions visible. Repair the cause and retry. Each note checks its own references independently. Never delete metadata as a way to pause. Moving a vault requires new setup. Back up the profile before repairing corrupt schedule state. Removing a job does not erase notes, mailbox permissions, synced WhatsApp history or external tasks.
+The desktop stores version 1 `collections-<vault key>.json` in its local profile. The vault key depends on the root path and filesystem identity. Each job records its approved settings, connection binding, account and rules fingerprints, destination paths, pause state, timing, message keys, per-person counts and latest error. A SQLite lock serialises runs. External requests are short-lived files. Outlook credentials use OS-backed encryption. The managed WhatsApp bridge has a separate store shared across this app profile. Keep that store outside the vault.
 
-The first approved reply creates `whatsapp-replies.db` in the desktop profile. This ordinary SQLite file is private to the OS user and is not encrypted by the app. The jobs table holds the vault fingerprint, unique account and recipient digest, random job ID and a validated JSON payload with the recipient, source binding, provider, approved wording and policy, revision, rules digest, timestamps, counts and delivery state. Protect it like your vault. No inbox, chat transcript or separate note excerpt is archived here. The approved plan can contain personal details.
+WhatsApp audience snapshots hold the selection mode, included and excluded direct chat IDs, the baseline list, activation time in milliseconds and a masked account label. The baseline is the chosen set for explicit selection or all eligible direct chats seen at setup for a broader policy. A broad schedule can therefore store phone identifiers for excluded chats as well. Note schedules also remember the names and IDs of participating chats so a display name change does not split a person's notes.
 
-Attempts retain an event digest, contact digest and time across removal and replacement. This prevents replay and enforces limits within one profile. The checkpoint advances before analysis. A transaction reserves the event and marks delivery uncertain before the transport writes. A successful bridge acknowledgement clears uncertainty. On interruption the owner must check delivery before resuming. Preserve this database on rollback and pause jobs first. Older clients ignore it. Restoring an old copy can lose delivery history. Never sync a live scheduler between machines.
+| Mode | Eligible direct phone chats |
+| --- | --- |
+| `selected` | Only the chosen IDs. A fixed note collection can store individual senders in its spec. |
+| `existing` | Only IDs in the approved baseline, minus exclusions. |
+| `everyone` | Current and future chats, minus exclusions. Newly seen chats contribute messages after activation. |
+| `new` | IDs outside the baseline whose earliest known message is later than activation, minus exclusions. |
+
+The bridge stores the sender's numeric user ID and an outgoing flag on each row. A read transaction checks all origins in the exact chat before reading content. Incoming IDs must match the chat. The digest of any outgoing sender must match the verified linked account. Conflicting origins, including old or deleted rows, disqualify the thread. For new-only access, a delayed sync can reveal an earlier first message and prevent further processing.
+
+A successful note run saves its checkpoint after all writes. A two-day overlap allows late entries within the approved history. Older late deliveries can be missed. Unchanged keys are skipped. A crash between file writes may leave some additions visible. Repair the cause and retry. Each note checks its own references independently. Removing a schedule or excluding someone preserves existing notes. Moving the vault requires new setup.
+
+#### Reply permissions and recovery
+
+In 0.7.0, the profile's `whatsapp-replies.db` contains these SQLite tables.
+
+| Table | Contents and purpose |
+| --- | --- |
+| `policies` | Vault key, job ID, reservation, approved audience, connection, provider, policy and examples, rules digest, revision, timing, counters and delivery state. Overlapping audiences for the same account are checked across vaults in this profile. |
+| `jobs` | Previous fixed-wording approvals. Migration moves these rows into disabled policies with no audience snapshot and clears the old table. The owner must remove and recreate each schedule. |
+| `attempts` | Event digest, account-and-recipient digest and attempt time. These survive schedule removal and replacement to prevent repeat sends and enforce per-person limits. |
+| `generated` | Event digest and hash of the proposed outgoing text. Matching text is omitted from future owner writing examples. Matching incoming lines can also be held to prevent reply loops. For older attempts without a hash, the example filter skips messages within five minutes of the attempt. |
+
+The checkpoint advances before processing begins. A transaction records the attempt and marks the policy paused with uncertain delivery before writing to the socket. A successful acknowledgement clears that state. After an interruption, the owner must check WhatsApp before resuming. No queued backlog is sent. The ledger does not archive incoming messages, outgoing text or copied People note excerpts. The bridge itself stores messages.
+
+The app uses a private `collection-integrity.key` to check reply policies and audience-based note schedules for isolated edits. **The schedule files and ledger are not encrypted.** They can contain personal details, examples and phone numbers. Protect the whole profile with OS access controls. Someone with full access to that profile also has the key. Pause schedules before backup or rollback. Restoring an older copy can lose delivery history. Never sync a live scheduler between machines.
+
+Removing a job does not revoke Microsoft permissions, delete the WhatsApp store, unlink a device or remove an external task. See [setup and recovery](../guides/agent-integration.md#living-collections).

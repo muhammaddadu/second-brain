@@ -6,14 +6,24 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Vault } from '../vault.js';
 import { type Ask, assistantPlan, selectReply, validateReplyPlan } from './assistant.js';
-import { CollectionError, digest } from './model.js';
+import {
+  excludeNumber,
+  matchesAudience,
+  overlaps,
+  type Snapshot,
+  snapshotSchema,
+  validNumber,
+} from './audience.js';
+import { integrity } from './integrity.js';
+import { type Audience, CollectionError, digest, directRecipient } from './model.js';
 import { collectionRules, vaultKey } from './notes.js';
-import { type Bridge, directRecipient, type replyWindow, type sendDirectReply } from './sources.js';
+import type { Bridge, Contact, replyWindow, sendDirectReply } from './sources.js';
 
 const configuration = z.object({
+  snapshot: snapshotSchema.optional(),
   agent: z.enum(['codex', 'claude']),
   plan: assistantPlan,
-  scope: z.string().regex(directRecipient),
+  scope: z.union([z.literal('all'), z.string().regex(directRecipient)]),
   person: z.string().min(1),
   account: z.string().min(1),
   binding: z.string().min(1),
@@ -33,8 +43,17 @@ const jobSchema = configuration.extend({
   error: z.string(),
 });
 type Job = z.infer<typeof jobSchema>;
-export type ReplyView = Omit<Job, 'account' | 'binding' | 'rulesKey' | 'since' | 'revision'>;
+export type ReplyView = Omit<
+  Job,
+  'account' | 'binding' | 'rulesKey' | 'since' | 'revision' | 'snapshot'
+> & { legacy?: boolean; accountLabel?: string; audience?: Audience };
 type Dependencies = {
+  changes?: (bridge: Bridge, account: string, since: number) => Promise<Contact[]>;
+  context?: (
+    account: string,
+    scope: string,
+    incoming: string,
+  ) => Promise<{ lines: string[]; revision: string }>;
   current: () => boolean;
   now: () => number;
   connect: (binding: string) => Promise<Bridge>;
@@ -56,16 +75,45 @@ const uncertain =
   'Delivery uncertain. Check WhatsApp before resuming. This message won’t be tried again.';
 const paused = 'Replies paused. Check WhatsApp and your AI sign-in, then resume.';
 const idle = 'Waiting for new messages';
-function decode(row: Record<string, unknown>): Job {
-  const job = jobSchema.parse(JSON.parse(z.string().parse(row.payload)));
-  if (job.id !== row.id || contact(job) !== row.contact)
+function selected(scope: string): Snapshot {
+  return {
+    audience: { mode: 'selected', include: [scope], exclude: [] },
+    baseline: [scope],
+    enrolled: 0,
+    accountLabel: 'WhatsApp',
+  };
+}
+function reservation(job: Job) {
+  return job.scope === 'all' ? job.id : contact(job);
+}
+function decode(profile: string, row: Record<string, unknown>): Job {
+  const payload = z.string().parse(row.payload);
+  if (integrity(profile, JSON.stringify([row.vault, payload])) !== row.seal)
+    throw new CollectionError('Restore the original reply schedule. Sending is disabled.');
+  const job = jobSchema.parse(JSON.parse(payload));
+  if (job.id !== row.id || reservation(job) !== row.contact)
     throw new CollectionError('Check the reply schedule in this profile.');
   return job;
 }
-function save(db: DatabaseSync, job: Job) {
-  db.prepare('UPDATE jobs SET payload=? WHERE id=?').run(JSON.stringify(job), job.id);
+function save(db: DatabaseSync, job: Job, profile: string, vault: string, insert = false) {
+  const payload = JSON.stringify(job);
+  const seal = integrity(profile, JSON.stringify([vault, payload]), insert);
+  if (insert)
+    db.prepare('INSERT INTO policies VALUES(?,?,?,?,?)').run(
+      job.id,
+      vault,
+      reservation(job),
+      payload,
+      seal,
+    );
+  else db.prepare('UPDATE policies SET payload=?,seal=? WHERE id=?').run(payload, seal, job.id);
 }
-function allowed(db: DatabaseSync, job: Job, event: string, now: number) {
+function allowed(
+  db: DatabaseSync,
+  job: Pick<Job, 'account' | 'scope'>,
+  event: string,
+  now: number,
+) {
   const result = db
     .prepare('SELECT count(*) AS total,max(at) AS recent FROM attempts WHERE contact=? AND at>?')
     .get(contact(job), now - day);
@@ -116,10 +164,23 @@ export class ReplyStore {
       db.exec(
         'PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE',
       );
-      if (create)
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='policies'").get()) {
         db.exec(
-          'CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,vault TEXT,contact TEXT UNIQUE,payload TEXT); CREATE TABLE IF NOT EXISTS attempts(event TEXT PRIMARY KEY,contact TEXT,at INTEGER); CREATE INDEX IF NOT EXISTS recent ON attempts(contact,at)',
+          'CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,vault TEXT,contact TEXT UNIQUE,payload TEXT); CREATE TABLE IF NOT EXISTS attempts(event TEXT PRIMARY KEY,contact TEXT,at INTEGER); CREATE INDEX IF NOT EXISTS recent ON attempts(contact,at); CREATE TABLE policies(id TEXT PRIMARY KEY,vault TEXT,contact TEXT UNIQUE,payload TEXT,seal TEXT); CREATE TABLE generated(event TEXT PRIMARY KEY,hash TEXT)',
         );
+        // Move old approvals out of the old runner's reach, including on downgrade.
+        for (const row of db.prepare('SELECT * FROM jobs').all()) {
+          const job = jobSchema.parse({
+            ...JSON.parse(z.string().parse(row.payload)),
+            snapshot: undefined,
+            paused: true,
+            error: 'Review the new permissions. Remove this schedule and set up replies again.',
+            status: 'Previous approval paused',
+          });
+          save(db, job, this.profile, z.string().parse(row.vault), true);
+        }
+        db.exec('DELETE FROM jobs');
+      }
       const result = fn(db);
       db.exec('COMMIT');
       return result;
@@ -130,13 +191,17 @@ export class ReplyStore {
   private jobs() {
     return (
       this.transaction(false, (db) =>
-        db.prepare('SELECT * FROM jobs WHERE vault=?').all(this.key).map(decode),
+        db
+          .prepare('SELECT * FROM policies WHERE vault=?')
+          .all(this.key)
+          .map((row) => decode(this.profile, row)),
       ) ?? []
     );
   }
   list(): ReplyView[] {
     return this.jobs().map(
       ({
+        snapshot,
         id,
         agent,
         plan,
@@ -151,6 +216,9 @@ export class ReplyStore {
         status,
         error,
       }) => ({
+        ...(snapshot
+          ? { audience: snapshot.audience, accountLabel: snapshot.accountLabel }
+          : { legacy: true }),
         id,
         agent,
         plan,
@@ -173,7 +241,7 @@ export class ReplyStore {
   private async guard(job: z.infer<typeof configuration>, bridge: Bridge, final = false) {
     if (
       !this.deps.current() ||
-      job.account === digest(job.scope.split('@')[0] ?? '') ||
+      (job.scope !== 'all' && !validNumber(job.account, job.scope)) ||
       job.account !==
         (await (final && this.deps.confirmAccount
           ? this.deps.confirmAccount(bridge)
@@ -188,19 +256,44 @@ export class ReplyStore {
     const config = configuration.parse(input);
     validateReplyPlan(config.plan);
     await this.guard(config, await this.deps.connect(config.binding));
-    const previous = this.transaction(false, (db) =>
-      db.prepare('SELECT * FROM jobs WHERE contact=? AND vault<>?').get(contact(config), this.key),
-    );
+    if (config.scope === 'all' && !config.snapshot)
+      throw new CollectionError('Review the contact selection first.');
+    const snapshot = config.snapshot ?? selected(config.scope);
+    const single = snapshot.audience.mode === 'selected' && snapshot.audience.include.length === 1;
+    if (
+      (single ? config.scope !== snapshot.audience.include[0] : config.scope !== 'all') ||
+      snapshot.audience.include.some((id) => !validNumber(config.account, id)) ||
+      (!single && (config.plan.people.length > 0 || config.plan.project))
+    )
+      throw new CollectionError(
+        'Use a general style without names for multiple people. Check your selection.',
+      );
+    const conflicts = (db: DatabaseSync) =>
+      db
+        .prepare('SELECT * FROM policies')
+        .all()
+        .filter((row) => {
+          const other = decode(this.profile, row);
+          return (
+            other.account === config.account &&
+            overlaps(snapshot, other.snapshot ?? selected(other.scope), other.account)
+          );
+        });
+    const prior = this.transaction(false, conflicts) ?? [];
+    if (prior.length > 1 || prior.some((row) => row.vault === this.key))
+      throw new CollectionError(
+        'Another reply schedule covers these people. Remove it or add exclusions first.',
+      );
+    const previous = prior[0];
     if (previous) {
       if (!retire || !(await retire()))
-        throw new CollectionError(
-          'This person already has a reply schedule in another vault. Nothing changed.',
-        );
+        throw new CollectionError('Another vault already covers these people. Nothing changed.');
       await this.guard(config, await this.deps.connect(config.binding));
     }
     const now = this.deps.now();
     const job: Job = {
       ...config,
+      snapshot: { ...snapshot, enrolled: now },
       id: randomUUID(),
       revision: randomUUID(),
       since: now,
@@ -215,43 +308,40 @@ export class ReplyStore {
     };
     this.transaction(true, (db) => {
       if (previous) {
-        const result = db
-          .prepare('DELETE FROM jobs WHERE id=? AND payload=? AND contact=? AND vault<>?')
-          .run(
-            z.string().parse(previous.id),
-            z.string().parse(previous.payload),
-            contact(job),
-            this.key,
-          );
-        if (result.changes !== 1)
+        const removed = db
+          .prepare('DELETE FROM policies WHERE id=? AND seal=? AND vault<>?')
+          .run(z.string().parse(previous.id), z.string().parse(previous.seal), this.key);
+        if (removed.changes !== 1)
           throw new CollectionError('The previous schedule changed. Review it again.');
       }
-      if (db.prepare('SELECT 1 FROM jobs WHERE contact=?').get(contact(job)))
-        throw new CollectionError(
-          'This person already has a reply schedule. Remove it before creating another.',
-        );
-      db.prepare('INSERT INTO jobs VALUES(?,?,?,?)').run(
-        job.id,
-        this.key,
-        contact(job),
-        JSON.stringify(job),
-      );
+      if (conflicts(db).length)
+        throw new CollectionError('An existing schedule covers these people.');
+      save(db, job, this.profile, this.key, true);
     });
   }
   private update<T>(id: string, fn: (db: DatabaseSync, job: Job) => T) {
     return this.transaction(false, (db) => {
-      const row = db.prepare('SELECT * FROM jobs WHERE vault=? AND id=?').get(this.key, id);
+      const row = db.prepare('SELECT * FROM policies WHERE vault=? AND id=?').get(this.key, id);
       if (!row) return;
-      const j = decode(row);
+      const j = decode(this.profile, row);
       const result = fn(db, j);
-      save(db, j);
+      save(db, j, this.profile, this.key);
       return result;
+    });
+  }
+  exclude(id: string, scope: string) {
+    this.update(id, (_, job) => {
+      if (!job.snapshot) throw new CollectionError('Set up replies again.');
+      job.snapshot.audience = excludeNumber(job.snapshot.audience, scope);
+      job.revision = randomUUID();
     });
   }
   async change(id: string, action: 'resume' | 'pause' | 'remove', checked = false) {
     if (action === 'resume') {
       const job = this.jobs().find((j) => j.id === id);
       if (!job?.paused) return;
+      if (!job.snapshot)
+        throw new CollectionError('Previous approval expired. Set up replies again.');
       if (job.uncertain && checked !== true) throw new CollectionError(uncertain);
       await this.guard(job, await this.deps.connect(job.binding));
       this.update(id, (_, j) => {
@@ -269,14 +359,14 @@ export class ReplyStore {
       });
     } else
       this.update(id, (db, j) => {
-        if (action === 'remove') db.prepare('DELETE FROM jobs WHERE id=?').run(id);
+        if (action === 'remove') db.prepare('DELETE FROM policies WHERE id=?').run(id);
         else Object.assign(j, { revision: randomUUID(), paused: true, status: 'Paused' });
       });
   }
   async tick() {
     for (const item of this.jobs()) {
       const now = this.deps.now();
-      if (!this.deps.current() || item.paused || item.next > now) continue;
+      if (!item.snapshot || !this.deps.current() || item.paused || item.next > now) continue;
       // Advance before any network/AI call. No backlog replay on failure or crash.
       const claim = this.update(item.id, (_, j) => {
         if (j.paused || j.next > now || j.revision !== item.revision) return;
@@ -290,10 +380,41 @@ export class ReplyStore {
         });
         return { job: j, since };
       });
-      if (claim) await this.process(claim.job, claim.since);
+      if (!claim?.job.snapshot) continue;
+      const { job, since } = claim;
+      try {
+        const b = await this.deps.connect(job.binding);
+        await this.guard(job, b);
+        const eligible = matchesAudience(claim.job.snapshot, job.account);
+        const candidates: Contact[] =
+          job.scope === 'all'
+            ? ((await this.deps.changes?.(b, job.account, since)) ?? [])
+            : [{ scope: job.scope, person: job.person }];
+        let checked = false;
+        for (const { scope, firstAt } of candidates) {
+          if (!eligible(scope, firstAt) || (claim.job.snapshot.audience.mode === 'new' && !firstAt))
+            continue;
+          if (!this.active(job)) break;
+          checked = true;
+          await this.process(job, since, b, scope);
+        }
+        if (!checked)
+          this.update(job.id, (_, j) => {
+            if (j.revision === job.revision) j.status = idle;
+          });
+      } catch {
+        this.update(job.id, (_, j) => {
+          if (j.revision === job.revision && !j.uncertain)
+            Object.assign(j, { paused: true, status: 'Stopped', error: paused });
+        });
+      }
     }
   }
-  private async process(job: Job, since: number) {
+  private active(job: Job) {
+    return this.deps.current() && this.jobs().some((j) => j.revision === job.revision && !j.paused);
+  }
+  private async process(job: Job, since: number, b: Bridge, scope: string) {
+    const target = { account: job.account, scope };
     const finish = (status: string, held = false, error = '') =>
       this.update(job.id, (_, j) => {
         if (j.revision !== job.revision || j.uncertain) return;
@@ -302,54 +423,85 @@ export class ReplyStore {
         j.paused = !!error;
         if (held) j.held++;
       });
-    const active = () =>
-      this.deps.current() && this.jobs().some((j) => j.revision === job.revision && !j.paused);
+    const active = () => this.active(job);
     try {
-      const b = await this.deps.connect(job.binding);
       await this.guard(job, b);
       if (!active()) return;
-      const snapshot = await this.deps.window(b, job.scope, since);
+      const records =
+        this.transaction(false, (db) =>
+          db
+            .prepare(
+              'SELECT at,hash FROM attempts LEFT JOIN generated USING(event) WHERE contact=?',
+            )
+            .all(contact(target)),
+        ) ?? [];
+      const hashes = new Set(records.map((r) => r.hash));
+      const generated = (text: string, at: number) =>
+        hashes.has(digest(text.trim())) ||
+        (hashes.has(null) &&
+          records.some((r) => r.hash === null && Math.abs(at - Number(r.at)) < 5 * minute));
+      const read = () => this.deps.window(b, scope, since, generated, job.account);
+      const snapshot = await read();
       const incoming = snapshot.incoming;
       if (!incoming || snapshot.blocked || incoming.at <= since) {
         const held = snapshot.blocked && snapshot.reason !== 'outgoing';
         return finish(held ? 'Left an unclear message for you' : idle, held);
       }
-      const event = digest(JSON.stringify([contact(job), incoming.id]));
+      if (
+        job.snapshot?.audience.mode === 'new' &&
+        (!snapshot.firstAt || snapshot.firstAt <= job.snapshot.enrolled)
+      )
+        return finish('Could not verify a new chat', true);
+      const first = snapshot.burstStart ?? incoming.at;
+      const event = digest(JSON.stringify([contact(target), incoming.id]));
       const timely = (now: number) =>
         incoming.at <= job.last &&
         incoming.at <= now &&
-        now - incoming.at <= fresh &&
-        (!snapshot.lastOwn || snapshot.lastOwn <= incoming.at - cooldown);
+        first > since &&
+        first <= incoming.at &&
+        now - first <= fresh &&
+        (!snapshot.lastOwn || snapshot.lastOwn <= first - cooldown);
       if (
+        incoming.text.split(/\r?\n/).some((line) => hashes.has(digest(line.trim()))) ||
         !timely(this.deps.now()) ||
-        !this.transaction(false, (db) => allowed(db, job, event, this.deps.now()))
+        !this.transaction(false, (db) => allowed(db, target, event, this.deps.now()))
       )
         return finish('Skipped an older or repeated message', true);
       if (!active()) return;
+      const newPerson = !snapshot.hasPrior;
+      const knowledge = async () =>
+        newPerson || !this.deps.context
+          ? { lines: [], revision: '' }
+          : this.deps.context(job.account, scope, incoming.text);
+      const note = await knowledge();
+      const unchanged = async () => {
+        if (
+          !active() ||
+          JSON.stringify(note) !== JSON.stringify(await knowledge()) ||
+          JSON.stringify(snapshot) !== JSON.stringify(await read())
+        )
+          throw new CollectionError(changed);
+      };
       const reply = await selectReply(
         async (agent, prompt) => {
           await this.guard(job, b);
+          await unchanged();
+          await this.guard(job, b, true);
           if (!active()) throw new CollectionError(changed);
+          if (!timely(this.deps.now())) return '{"hold":true}';
           return this.deps.ask(agent, prompt);
         },
         job.agent,
         job.plan,
         incoming.text,
+        { history: newPerson ? [] : (snapshot.history ?? []), knowledge: note.lines, newPerson },
       );
       if (!reply) return finish('Left a message for you. Check WhatsApp.', true);
       if (!active()) return;
       let reserved = false;
-      await this.deps.send(b, job.scope, reply, async () => {
+      await this.deps.send(b, scope, reply, async () => {
         await this.guard(job, b);
-        const latest = await this.deps.window(b, job.scope, since);
-        if (
-          latest.blocked ||
-          latest.lastOwn !== snapshot.lastOwn ||
-          latest.incoming?.id !== incoming.id ||
-          latest.incoming.at !== incoming.at ||
-          latest.incoming.text !== incoming.text
-        )
-          throw new CollectionError(changed);
+        await unchanged();
         await this.guard(job, b, true);
         // Commit before the transport writes. A crash or lost acknowledgement
         // leaves this contact stopped and this exact event permanently spent.
@@ -360,10 +512,11 @@ export class ReplyStore {
             j.revision !== job.revision ||
             j.paused ||
             !timely(now) ||
-            !allowed(db, j, event, now)
+            !allowed(db, target, event, now)
           )
             return false;
-          db.prepare('INSERT INTO attempts VALUES(?,?,?)').run(event, contact(j), now);
+          db.prepare('INSERT INTO attempts VALUES(?,?,?)').run(event, contact(target), now);
+          db.prepare('INSERT INTO generated VALUES(?,?)').run(event, digest(reply.trim()));
           Object.assign(j, {
             paused: true,
             uncertain: true,

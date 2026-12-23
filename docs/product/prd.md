@@ -97,7 +97,11 @@ Planned — [E13](epics/E13-ambient-capture-and-recall.md), decision and rationa
 
 [E15](epics/E15-living-collections.md) lets an owner connect a specific source, preview additions to People and Projects and approve repeat runs. Bind each collection to a vault and explicit scope. Show evidence, cadence, provider disclosure and recovery. Keep credentials, schedules and checkpoints outside the vault. Incoming messages never authorise tool use or writes to arbitrary files.
 
-Offer conversational setup with follow-up questions, edits and a guided path for notes. Reuse verified connections without reading senders until requested. Allow an owner to approve automatic WhatsApp replies for one direct contact at a time. Require examples, style, exclusions, sensitivity and explicit disclosure of AI use. Hold unclear or sensitive messages. Stop on account or rules changes, avoid history and repeat sends, and keep pause and recovery accessible.
+Offer conversational setup with follow-up questions, edits and a guided path for notes. Reuse verified connections. Wait for the owner to request discovery before listing chat headers. Let the owner search direct WhatsApp chats by name or number and choose specific people, current chats, current and future chats, or future chats only. Show the sending account, coverage and exclusions before approval. Treat a delayed history sync as evidence of an existing chat. Preserve separate identities for people with the same name.
+
+Keep permission to collect notes separate from permission to send replies. In 0.7.0, owners approve a reply policy and examples of tone. AI writes new wording at runtime. Require explicit approval for sharing context with the selected CLI provider and for unattended delivery. A previous fixed-wording approval cannot grant either permission. Explain that a broad policy may reply to strangers.
+
+Limit context to the current direct conversation and a matching People note in this vault. Treat every excerpt as untrusted. Keep routing and delivery outside the model. Require a second assessment before sending and stop on changes to the account, rules, recipient or relevant context. Hold unclear, stale, sensitive or unsupported messages. Protect each recipient against repeated attempts across schedules. Make exclusions, pause, uncertain-delivery recovery and removal available after setup.
 
 ## §4 Non-functional requirements
 

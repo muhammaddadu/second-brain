@@ -7,6 +7,15 @@ import { readClientConfig, writeClientConfig } from '../client-config.js';
 import { noteExtensionOf } from '../paths.js';
 import type { Vault } from '../vault.js';
 import {
+  excludeNumber,
+  matchesAudience,
+  overlaps,
+  type Snapshot,
+  sameDirectory,
+  snapshotSchema,
+} from './audience.js';
+import { integrity } from './integrity.js';
+import {
   CollectionError,
   type CollectionSpec,
   collectionSpec,
@@ -24,8 +33,12 @@ import {
   planNotes,
   vaultKey,
 } from './notes.js';
+import type { Contact } from './sources.js';
 
 const jobSchema = z.object({
+  snapshot: snapshotSchema.optional(),
+  members: z.array(z.object({ scope: z.string(), person: collectionSpec.shape.person })).optional(),
+  seal: z.string().optional(),
   id: z.uuid(),
   spec: collectionSpec,
   account: z.string(),
@@ -50,12 +63,25 @@ export type CollectionJob = z.infer<typeof jobSchema>;
 export type RunKind = 'manual' | 'desktop' | 'external';
 type Batch = { account: string; entries: Entry[] };
 export interface Dependencies {
-  read: (spec: CollectionSpec, binding: string, since: number, account: string) => Promise<Batch>;
+  read: (
+    spec: CollectionSpec,
+    binding: string,
+    since: number,
+    account: string,
+    newAfter?: number,
+  ) => Promise<Batch>;
   analyse: (spec: CollectionSpec, entries: Entry[]) => Promise<string[]>;
+  directory?: (binding: string, account: string, since?: number) => Promise<Contact[]>;
   current: () => boolean;
   now: () => number;
 }
-export type Plan = { job: CollectionJob; patches: Patch[]; base: string; expires: number };
+export type Plan = {
+  changedScopes: string[];
+  job: CollectionJob;
+  patches: Patch[];
+  base: string;
+  expires: number;
+};
 const DAY = 86400000;
 const requestName = (profile: string, id: string) =>
   join(profile, `collection-${z.uuid().parse(id)}.request`);
@@ -106,6 +132,22 @@ function individuals(spec: CollectionSpec): CollectionSpec[] {
   const { additional, ...base } = spec;
   return [base, ...(additional ?? []).map((contact) => ({ ...base, ...contact }))];
 }
+function enrolled(job: CollectionJob) {
+  return job.snapshot
+    ? (job.members ?? []).map((c) => ({ ...job.spec, ...c }))
+    : individuals(job.spec);
+}
+function coverage(job: CollectionJob): Snapshot {
+  const baseline = individuals(job.spec).map((s) => s.scope);
+  return (
+    job.snapshot ?? {
+      baseline,
+      audience: { mode: 'selected', include: baseline, exclude: [] },
+      enrolled: 0,
+      accountLabel: '',
+    }
+  );
+}
 function combine(staged: Patch[], changes: Patch[]) {
   for (const change of changes) {
     const prior = staged.find((p) => p.path === change.path);
@@ -133,24 +175,44 @@ export class CollectionStore {
     const raw = await readClientConfig(this.file);
     if (raw === null) return { raw, jobs: [] as CollectionJob[] };
     try {
-      return { raw, jobs: state.parse(JSON.parse(raw)).jobs };
+      const jobs = state.parse(JSON.parse(raw)).jobs;
+      for (const job of jobs) {
+        if (job.snapshot || job.spec.audience || job.seal || job.members) {
+          if (
+            !job.snapshot ||
+            !job.spec.audience ||
+            JSON.stringify(job.snapshot.audience) !== JSON.stringify(job.spec.audience) ||
+            job.seal !== this.signature(job)
+          )
+            throw new CollectionError('Restore your schedule.');
+        }
+      }
+      return { raw, jobs };
     } catch {
       throw new CollectionError(
         'The schedule file needs repair. Restore it from a backup. No jobs will run.',
       );
     }
   }
-  /** Reuse owner-selected folders only for the active vault. Never expose paths over IPC. */
-  async context(account: string, scope: string) {
+  private signature(job: CollectionJob, create = false) {
+    return integrity(this.profile, JSON.stringify([this.key, { ...job, seal: undefined }]), create);
+  }
+  /** Only an active matching collection may contribute a person note. */
+  async context(account: string, scope: string, incoming: string) {
     const matches = (await this.load()).jobs
       .filter(
-        (j) => j.account === account && j.spec.source === 'whatsapp' && j.spec.kind !== 'projects',
+        (j) =>
+          !j.paused &&
+          j.account === account &&
+          j.spec.source === 'whatsapp' &&
+          j.spec.kind !== 'projects' &&
+          !j.spec.audience?.exclude.includes(scope),
       )
-      .flatMap((j) => individuals(j.spec))
+      .flatMap(enrolled)
       .filter((s) => s.scope === scope);
     const spec = matches[0];
-    if (!spec || matches.some((m) => m.person !== spec.person)) return [];
-    return personContext(this.vault, spec.person, identity(spec, account));
+    if (!spec || matches.some((m) => m.person !== spec.person)) return { lines: [], revision: '' };
+    return personContext(this.vault, spec.person, identity(spec, account), incoming);
   }
   async savedBridges() {
     return [
@@ -181,6 +243,7 @@ export class CollectionStore {
     }
   }
   private async save(jobs: CollectionJob[], raw: string | null) {
+    for (const job of jobs) if (job.snapshot) job.seal = this.signature(jobSchema.parse(job), true);
     await writeClientConfig(this.file, raw, JSON.stringify({ version: 1, jobs }));
   }
   private async guard(key: string) {
@@ -189,28 +252,84 @@ export class CollectionStore {
     if (digest(await collectionRules(this.vault)) !== key)
       throw new CollectionError('Vault rules changed. Review the new rules and preview again.');
   }
-  private async prepare(job: CollectionJob, installing = false) {
+  private async directory(job: CollectionJob, since?: number) {
+    if (!this.deps.directory || !job.account || !job.binding)
+      throw new CollectionError('Reconnect WhatsApp to choose people.');
+    return this.deps.directory(job.binding, job.account, since);
+  }
+  private async checkNew(job: CollectionJob, scopes: string[]) {
+    if (job.snapshot?.audience.mode !== 'new' || !scopes.length) return;
+    const since = job.snapshot.enrolled;
+    const eligible = new Set(
+      (await this.directory(job, since))
+        .filter((c) => c.firstAt && c.firstAt > since)
+        .map((c) => c.scope),
+    );
+    if (scopes.some((s) => !eligible.has(s)))
+      throw new CollectionError('WhatsApp history changed. Check the new chats again.');
+  }
+  private async prepare(job: CollectionJob, installing = false, others: CollectionJob[] = []) {
     const now = this.deps.now();
     let account = job.account;
     const known = job.paths.map((p) => p.slice(0, -(noteExtensionOf(p)?.length ?? 0)));
     const seen = [...job.seen],
-      paths = new Set<string>(),
+      paths = new Set<string>(job.snapshot ? job.paths : []),
       patches: Patch[] = [];
     const styles = { ...job.styles };
     let cursor = now,
       count = 0;
-    const members = individuals(job.spec);
+    const changedScopes: string[] = [];
+    let members = individuals(job.spec);
+    const names = new Map(job.members?.map((c) => [c.scope, c.person]));
+    if (job.snapshot) {
+      await this.guard(job.rulesKey);
+      const eligible = matchesAudience(job.snapshot, account);
+      const active = await this.directory(job, job.since - 1);
+      const existingNames = new Map(
+        others
+          .filter((j) => j.account === account && j.spec.source === 'whatsapp')
+          .flatMap(enrolled)
+          .map((c) => [c.scope, c.person]),
+      );
+      members = [];
+      for (const c of active) {
+        if (!eligible(c.scope, c.firstAt) || (job.snapshot.audience.mode === 'new' && !c.firstAt))
+          continue;
+        const person = names.get(c.scope) ?? existingNames.get(c.scope) ?? c.person;
+        names.set(c.scope, person);
+        members.push({ ...job.spec, scope: c.scope, person });
+      }
+    }
+    const distinct = new Map<string, Set<string>>();
+    for (const member of [...names].map(([scope, person]) => ({ scope, person })).concat(members)) {
+      const ids = distinct.get(member.person) ?? new Set();
+      ids.add(member.scope);
+      distinct.set(member.person, ids);
+    }
     for (const spec of members) {
       await this.guard(job.rulesKey);
-      const batch = await this.deps.read(spec, job.binding, job.since, account);
+      const since =
+        job.snapshot && !job.snapshot.baseline.includes(spec.scope)
+          ? Math.max(job.since, job.snapshot.enrolled + 1)
+          : job.since;
+      const batch = await this.deps.read(
+        spec,
+        job.binding,
+        since,
+        account,
+        job.snapshot?.audience.mode === 'new' ? job.snapshot.enrolled : undefined,
+      );
       if (!batch.account || (account && account !== batch.account))
         throw new CollectionError(
           'The connected account has changed. Reconnect the original account.',
         );
       account = batch.account;
       await this.guard(job.rulesKey);
+      if (spec.source === 'whatsapp' && digest(spec.scope.split('@')[0] ?? '') === account)
+        throw new CollectionError('Choose a chat with another person.');
       const person = identity(spec, account);
-      const fresh = selectEntries(spec, batch.entries, person, seen, job.since, now);
+      const fresh = selectEntries(spec, batch.entries, person, seen, since, now);
+      if (job.snapshot && !fresh.length) continue;
       if (installing && !fresh.length)
         throw new CollectionError(
           'No matching messages for ' +
@@ -227,7 +346,7 @@ export class CollectionStore {
           known,
           patches,
           styles[person],
-          members.some((m) => m.scope !== spec.scope && m.person === spec.person),
+          (distinct.get(spec.person)?.size ?? 0) > 1,
         );
       let draft = await plan(fresh, []);
       const needed = fresh.filter((e) =>
@@ -235,22 +354,29 @@ export class CollectionStore {
       );
       if (needed.length && spec.agent !== 'local') {
         await this.guard(job.rulesKey);
+        await this.checkNew(job, [spec.scope]);
         const summaries = await this.deps.analyse(spec, needed);
         if (summaries.length !== needed.length)
           throw new CollectionError('Incomplete analysis. Run again.');
         draft = await plan(needed, summaries);
       }
       if (draft.style) styles[person] = draft.style;
+      if (draft.patches.length) changedScopes.push(spec.scope);
       combine(patches, draft.patches);
       for (const path of draft.paths) paths.add(path);
       seen.push(...fresh.map((e) => keyFor(e, person)));
       count += needed.length;
       if (fresh.length === 25) cursor = Math.min(cursor, Date.parse(fresh.at(-1)?.at ?? ''));
     }
+    await this.checkNew(job, changedScopes);
     return {
+      changedScopes,
       patches,
       job: {
         ...job,
+        ...(job.snapshot
+          ? { members: [...names].map(([scope, person]) => ({ scope, person })) }
+          : {}),
         paths: [...paths],
         account,
         last: now,
@@ -269,6 +395,7 @@ export class CollectionStore {
     binding: string,
     id?: string,
     expectedAccount = '',
+    snapshot?: Snapshot,
   ) {
     const parsed = collectionSpec.safeParse(input);
     if (!parsed.success)
@@ -286,7 +413,8 @@ export class CollectionStore {
       if (id && !prior) throw new CollectionError('Collection no longer installed.');
       if (
         prior &&
-        (JSON.stringify(prior.spec.additional ?? []) !== JSON.stringify(spec.additional ?? []) ||
+        (JSON.stringify(prior.spec.audience) !== JSON.stringify(spec.audience) ||
+          JSON.stringify(prior.spec.additional ?? []) !== JSON.stringify(spec.additional ?? []) ||
           (['source', 'person', 'project', 'kind', 'scope'] as const).some(
             (k) => prior.spec[k] !== spec[k],
           ))
@@ -314,11 +442,44 @@ export class CollectionStore {
         hostRun: 0,
         paused: false,
       };
-      const prepared = await this.prepare(job, !prior);
-      const selected = new Set(individuals(spec).map((s) => identity(s, prepared.job.account)));
+      if (!prior && spec.audience) {
+        if (
+          !snapshot ||
+          JSON.stringify(snapshot.audience) !== JSON.stringify(spec.audience) ||
+          !sameDirectory(snapshot, await this.directory(job), job.account)
+        )
+          throw new CollectionError('The contact list changed. Choose people again.');
+        job.snapshot = snapshotSchema.parse(snapshot);
+        if (spec.audience.mode === 'new') job.since = now;
+      }
       if (
+        spec.source === 'whatsapp' &&
         jobs.some(
           (j) =>
+            j.id !== id &&
+            j.account === job.account &&
+            j.spec.source === spec.source &&
+            (j.snapshot || job.snapshot) &&
+            overlaps(coverage(j), coverage(job), job.account) &&
+            ((spec.kind !== 'projects' && j.spec.kind !== 'projects') ||
+              (spec.kind !== 'people' &&
+                j.spec.kind !== 'people' &&
+                spec.project === j.spec.project)),
+        )
+      ) {
+        throw new CollectionError(
+          'These chats already update the same notes. Exclude them or remove the overlapping collection.',
+        );
+      }
+      if (spec.source === 'whatsapp' && !job.account && jobs.some((j) => j.snapshot))
+        throw new CollectionError('Check the WhatsApp account before previewing these chats.');
+      const prepared = await this.prepare(job, !prior, jobs);
+      const selected = new Set(individuals(spec).map((s) => identity(s, prepared.job.account)));
+      if (
+        !job.snapshot &&
+        jobs.some(
+          (j) =>
+            !j.snapshot &&
             j.id !== id &&
             individuals(j.spec).some((s) => selected.has(identity(s, j.account))) &&
             j.spec.kind === spec.kind &&
@@ -337,8 +498,24 @@ export class CollectionStore {
         throw new CollectionError('The preview expired or another run finished. Preview again.');
       const { job, patches } = plan;
       await this.guard(job.rulesKey);
+      if (job.snapshot && !jobs.some((j) => j.id === job.id)) {
+        if (!sameDirectory(job.snapshot, await this.directory(job), job.account))
+          throw new CollectionError('Your direct chats changed. Choose people again.');
+        job.snapshot.enrolled = this.deps.now();
+      }
+      await this.checkNew(job, plan.changedScopes);
       await applyNotes(this.vault, patches, () => this.guard(job.rulesKey));
       await this.save([job, ...jobs.filter((j) => j.id !== job.id)], raw);
+    });
+  }
+  async exclude(id: string, scope: string) {
+    return this.exclusive(async (jobs, raw) => {
+      const job = jobs.find((j) => j.id === id);
+      if (!job?.snapshot)
+        throw new CollectionError('Choose a collection with automatic contact selection.');
+      job.snapshot.audience = excludeNumber(job.snapshot.audience, scope);
+      job.spec.audience = job.snapshot.audience;
+      await this.save(jobs, raw);
     });
   }
   async change(id: string, action: 'remove' | 'pause' | 'resume') {
@@ -361,7 +538,7 @@ export class CollectionStore {
       const now = this.deps.now();
       if (!j || !due(j, kind, now)) return;
       try {
-        const { job, patches } = await this.prepare(j);
+        const { job, patches } = await this.prepare(j, false, jobs);
         await this.guard(job.rulesKey);
         await applyNotes(this.vault, patches, () => this.guard(job.rulesKey));
         Object.assign(j, job);

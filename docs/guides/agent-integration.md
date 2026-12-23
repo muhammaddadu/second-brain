@@ -155,42 +155,68 @@ Open **Living Collections → Try sample** to see what three fictional messages 
 
 If Codex CLI or Claude Code is installed and signed in, try “Keep notes on the people helping with my walking guide. Check WhatsApp every 15 minutes.” Answer the follow-up question or ask for a change. Choose the source, confirm the people and check the schedule. You can also set up notes directly from the library without AI.
 
-The assistant receives what you type, the latest draft, its last question and any note line you choose to share. Its provider may process this information online and charge for usage. Keep credentials and personal identifiers out of chat. Select the actual people in the app. A chat request alone can’t enable anything.
+The assistant receives what you type, the latest draft and its last question. Its provider may process this information online and charge for usage. Keep credentials and phone numbers out of chat. Select the actual recipients in the app. A chat request alone can’t enable anything.
 
 ### Choose who to include
 
-1. Open **Living Collections** and choose People, Projects or both. Connect one of the sources below.
-2. Select **Choose people**, or enter one sender under **Advanced**. This looks at the sender details on up to 100 incoming messages from the last seven days. You’ll see up to 30 suggestions. WhatsApp and Outlook use headers for this step. A JSON feed is parsed locally.
-3. Choose up to eight people. Check their IDs, especially if two names match. Edit the suggested names and choose a shared project. You can set up another collection for a different project.
-4. Choose how far back to look on the first run (1, 7 or 30 days). **This includes messages about other topics from the same people.** Only include correspondence you have permission to keep. New senders never join automatically.
-5. Choose how and when to check for updates. Read the vault rules and preview the additions. If any import would break a rule, cancel it. The app can detect that the rules changed. You decide what they allow.
+Open **Living Collections** and choose People, Projects or both. Connect a source. For WhatsApp, check the masked account against your phone. The app lists direct phone chats known to this bridge, including older chats and ones where only you have written. It reads chat headers at this step and does not import your address book. Search by name or number and check the number when names match.
+
+| WhatsApp choice | What it covers |
+| --- | --- |
+| **Choose people** | Only the numbers you select. You can pick up to eight people for a fixed note collection. |
+| **Current chats only** | The direct chats on the list when you approve it. Later contacts stay out. |
+| **Everyone, including new chats** | Current direct chats and people who message you later. |
+| **New chats only** | People outside the starting list whose first known message is after activation. A late sync of older messages can rule a chat out. |
+
+For a broader audience, exclude people before approval. When new chats are included, you can also exclude a number in advance using its country code. **Unknown numbers can receive automatic replies if you include future chats in a reply policy.** Groups, your own number and unresolved private WhatsApp IDs are excluded from automatic audiences.
+
+Outlook and JSON feeds offer up to 30 suggestions from the latest 100 incoming entries in the past seven days. Outlook uses headers for discovery. A JSON file is parsed locally. Pick up to eight senders, or use **Advanced** to specify a single sender.
+
+For notes, choose a shared project where relevant and a starting window of 1, 7 or 30 days for existing senders. A new-only collection starts without importing history. **Matching messages can include unrelated topics.** Review the vault rules and provider choice before allowing the preview to read them. Select **Preview changes** to inspect the proposed additions, then **Install collection** if they’re right. A broad collection may have no additions yet. The app checks for changes to the rules. You decide what they permit.
 
 ### Connect WhatsApp
 
-The [unofficial WhatsApp bridge](https://github.com/verygoodplugins/whatsapp-mcp/tree/26c695714eac2e0227b0dfd29a218edd0cf68e5b) has broad access to your account and can sync other chats to this computer. Use a trusted machine and a separate store for each account. Second Brain reads incoming text from the direct chats you select. Collecting notes never sends replies. Sending needs its own approval below.
+The [unofficial WhatsApp bridge](https://github.com/verygoodplugins/whatsapp-mcp/tree/26c695714eac2e0227b0dfd29a218edd0cf68e5b) has broad access to your account and can sync other chats to this computer. Use a trusted machine and a separate store for each account. Second Brain checks sender and owner IDs in the selected chat before reading text. Conflicting account history can block that chat. Collecting notes never sends replies. Sending needs its own approval below.
 
 1. Second Brain checks common install locations and folders you previously chose. If WhatsApp shows **Connected**, choose people. If it’s offline, start your existing bridge and check again. If you have several copies, open **Advanced** and choose the folder containing `store`. Run the compatible `whatsapp-bridge` executable from that folder on local port 8080. Leave it running.
 2. For a new connection install Git, Go 1.26+ and a C compiler for CGO (Xcode command line tools on macOS, GCC on Linux or MinGW-w64 GCC on Windows).
    Choose **Set up WhatsApp → Install and start syncing**. Second Brain downloads and builds the pinned version and starts it on local port 18743.
 3. On your phone, open **WhatsApp → Linked devices → Link a device**. Scan the QR code in Second Brain. Use Reconnect if the code expires.
-4. Pick a direct chat or enter an international number or exact direct chat ID. If you pair again, use the original account for that store.
+4. Choose the audience for this schedule. For a single note source, you can also enter an international number or exact direct chat ID under **Advanced**. If you pair again, use the original account for that store.
 
 Stopping the managed bridge leaves its files on disk. To revoke access, unlink the device in WhatsApp.
 
 ### Automatic WhatsApp replies
 
-Try “Reply to simple thank-yous in a warm, informal way. Keep it short. Skip questions and anything about money or work. Check every 15 minutes.” Tell the assistant what to change until the examples sound like you.
+**In 0.7.0 the AI writes a fresh reply for each eligible conversation.** The examples illustrate tone. Actual wording can differ. Earlier fixed-wording schedules are paused and cannot resume under the old approval. Remove the old schedule and set up a new one if you want to use this feature. Installing a note collection never authorises sending.
 
-1. Select **Check WhatsApp → Choose person**. Check the phone number. Only a direct phone contact can receive automatic replies. Groups and private WhatsApp IDs are excluded.
-2. Optionally open **Personalise using a person note**. You can read suggestions from that person’s existing collection in this vault. Pick one line and send it with your request to adapt the style. The assistant uses it to suggest wording. Later edits to the note won’t change your approved replies.
-3. Select **Review replies**. Read the examples, including when to stay silent. Strict covers simple thanks. Cautious adds greetings. Balanced also allows a few acknowledgements, check-ins and availability questions. The supported phrases are mainly English. Requests, commitments, instructions and sensitive topics are outside the allowed replies. Choose a narrower rule if you prefer.
-4. Check the sending account in WhatsApp’s Linked devices, the recipient, AI provider, timing and vault rules. **Enable automatic replies** authorises unattended sends for this person. There’s no approval prompt per message. Leave this vault active in Second Brain and the bridge running. Use only one computer for this schedule.
+1. Choose **Reply for me on WhatsApp**. Try “Reply to simple thank-yous in a warm, informal way. Keep it short. Skip questions and anything about money or work. Check every 15 minutes.” Refine the tone and examples in chat. For several people, use general guidance without names or facts about a particular relationship.
+2. Select **Check WhatsApp** and [choose who to include](#choose-who-to-include). Check the account, phone numbers and exclusions. Select **Review replies**. Use **Edit in chat** to narrow the instructions or **Start over** to change the audience.
+3. Read the examples and situations to leave for you. Strict asks for an unmistakable match. Cautious allows clear, low-risk exchanges. Balanced can address a low-risk question grounded in that conversation. The app asks the AI to withhold sensitive topics, decisions and commitments. It can still misread a conversation.
+4. Review the vault rules, the selected CLI provider and what it can receive below. Confirm both context sharing and automatic sending before choosing **Enable automatic replies**. **You won’t be asked to edit or approve each message.** Leave this vault active in Second Brain, the bridge running and your CLI signed in on one computer. Reply checks use the desktop timer only.
 
-Each check looks for a single new direct message since activation or the previous check. It skips media, quotes, retractions, unclear senders and messages older than 20 minutes. Longer check intervals can miss messages. The selected CLI can send up to 100 characters of an eligible message, the approved style, rules and candidate wording to its provider twice. Both checks must agree. The app can choose among approved variations. It can’t compose new wording at send time.
+#### What goes to the AI
 
-The app checks again for a newer reply from you before sending. It waits at least 30 minutes between automatic replies to that person and allows at most six attempts in 24 hours. The unofficial bridge can miss events or present a business template as ordinary text. A message could arrive between the last check and sending. Skip automation for anyone where even a short mistaken reply could cause harm.
+The provider may process the following context twice and charge for both calls. One call writes a reply of up to 600 characters. A separate call reviews the proposal and can veto it. There is no automatic fallback message.
 
-**Pause replies** stops new attempts. It can’t recall a send already underway. Check WhatsApp for skipped messages or uncertain delivery. After an outage, reconnect the same account, check your provider sign-in and resume. There’s no catch-up send. Remove the schedule and start a new conversation to change approved rules. If you moved the vault, the app asks before replacing an existing schedule for the same number. Check your phone before replacing it. Removing a schedule keeps the repeat-send protections.
+- The approved tone, instructions, sensitivity and reasons to stay silent, plus the incoming text. Consecutive texts from the same person can form one request. Anything over 1,500 characters in total is held.
+- Up to ten earlier messages in this direct chat from the last 14 days, each at most 500 characters. Longer examples are omitted. Second Brain filters out its recorded automatic replies when looking for examples of your writing.
+- Up to three matching lines of up to 300 characters each from this person's People note, when an active WhatsApp collection in this vault matches the account and sender. These lines can include your own edits. The app does not search unrelated notes for replies.
+
+Without a usable earlier message from you in that sample, the provider receives only the incoming text and your instructions. Keep sensitive details out of the instructions. If sharing any part of a particular conversation or note would be inappropriate, exclude that number from replies.
+
+#### When the app stays silent
+
+The app skips messages from before activation or the last check, and holds a group of messages if the first is more than 20 minutes old. Choose 15-minute checks to reduce missed messages. A later outgoing message, media, a quoted reply, a retraction, conflicting sender information or unclear message order can stop a send. An incoming line that repeats a recorded automatic reply for the same number can also be skipped. The app rechecks the conversation and relevant note before each AI call and delivery. A recent reply from you also prevents an immediate automatic reply. Each person has a 30-minute cooldown and at most six automatic attempts in a rolling 24 hours.
+
+The unofficial bridge can miss events or present business templates as ordinary text. A message can arrive between the final check and sending. A successful bridge response does not confirm the person read the message. Avoid automatic replies where a mistake could cause harm.
+
+#### Pause, exclude or recover
+
+- **Pause replies** stops new attempts. A message already being sent cannot be recalled. **Resume replies** starts from the current time without replaying a backlog.
+- For uncertain delivery, check WhatsApp on your phone and tick **I checked delivery on my phone** before resuming. The app won’t retry that message. After an outage, reconnect the original account and check your CLI sign-in. If the vault rules changed, review them and set up replies again.
+- Use **Exclude a number** on a broad schedule to stop future processing for that number. Exclusions apply separately to notes and replies. Existing notes and sent messages remain. To undo an exclusion or change approved reply rules, remove the schedule and set it up again.
+- Reply schedules for the same account cannot cover the same people twice within one desktop profile. Replacing a conflicting schedule in another vault removes that entire schedule. Check your phone and review everyone affected first. Removal keeps the attempt history and cooldowns.
 
 ### Connect Outlook
 
@@ -220,7 +246,7 @@ Sign in to [Codex CLI](https://developers.openai.com/codex/noninteractive/) with
 
 ### Choose a schedule
 
-Use **Run now** to check on demand. For automatic updates, pick one option and choose every 15 or 30 minutes, hourly or daily.
+For a note collection, use **Run now** to check on demand. For automatic note updates, pick one option and choose every 15 or 30 minutes, hourly or daily.
 
 - **Second Brain timer** remembers the schedule across restarts. A missed check runs when the app is available again.
 - **Task in Codex or Claude Code** waits for your local task. Second Brain’s timer stays off for this collection. Finish setup in your chosen client using the steps below.
@@ -247,6 +273,6 @@ The client only needs to run `brain collections run --id <collection-uuid>`. Thi
 
 ### Fix a missed update
 
-Check the library for the last run and any errors. Reconnect the original account or restore the missing feed or note, then try again. If the vault rules changed, choose Edit and review a fresh preview. To change sources or senders, set up a new collection.
+Check the library for the last run and any errors. Reconnect the original account or restore the missing feed or note, then try again. If the vault rules changed, choose Edit and review a fresh preview. To change sources or add specific senders, set up a new collection. For a broad WhatsApp collection you can exclude a number directly in the library.
 
 Pause stops checks. Remove keeps your notes and account connection. Use **Manage connections** to disconnect. Keep your vault private and backed up. See [how the app handles repeats and interrupted writes](../architecture/data-model.md#living-collections-e15).

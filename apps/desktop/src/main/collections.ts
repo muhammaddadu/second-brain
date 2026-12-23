@@ -6,20 +6,23 @@ import {
   askAgent,
   type Bridge,
   bridgeAccount,
-  bridgeContacts,
+  bridgeChanges,
+  bridgeDirectory,
+  bridgeIdentity,
   bridgeRows,
   bridgeStatus,
   CollectionError,
   type CollectionSource,
   type CollectionSpec,
   CollectionStore,
+  captureAudience,
   collectionRules,
   converse,
   detectSetup,
   digest,
-  directRecipient,
   feedContacts,
   ManagedBridge,
+  matchesAudience,
   microsoftAccount,
   microsoftToken,
   outlookContacts,
@@ -29,6 +32,8 @@ import {
   readOutlook,
   replyWindow,
   runnerReady,
+  type Snapshot,
+  sameDirectory,
   sampleEntries,
   sendDirectReply,
   startOutlook,
@@ -171,10 +176,12 @@ export class LivingCollections {
   private chatRules = '';
   private expires = 0;
   private recipient: CollectionView['recipient'] = null;
+  private snapshot: Snapshot | undefined;
   private account = '';
   private binding = '';
   private resetChat() {
     this.chat = null;
+    this.snapshot = undefined;
     this.recipient = null;
     this.account = '';
     this.binding = '';
@@ -209,7 +216,7 @@ export class LivingCollections {
     return this.recipient;
   }
   private async draft(action: Extract<CollectionAction, { type: 'chat' }>) {
-    const { agent, context, message } = action;
+    const { agent, message } = action;
     const key = digest(await collectionRules(this.vault));
     if (this.chat) {
       this.chat.ready = false;
@@ -217,14 +224,12 @@ export class LivingCollections {
       if (this.chatRules !== key || agent !== this.chat.agent)
         throw new CollectionError('Start over to change assistant or review new vault rules.');
     }
-    if (context && !(await this.checkRecipient()).context.includes(context))
-      throw new CollectionError('Select a line from this person’s note.');
     const result = await converse(
       askAgent,
       agent,
       this.chat?.plan ?? null,
       message,
-      context ?? '',
+      '',
       this.chat?.answer,
     );
     if (!this.active || key !== digest(await collectionRules(this.vault)))
@@ -236,7 +241,12 @@ export class LivingCollections {
     this.chat = { ...result, agent, token: randomUUID() };
   }
   private discovery:
-    | { source: CollectionSource; account: string; contacts: CollectionView['contacts'] }
+    | {
+        source: CollectionSource;
+        account: string;
+        label?: string;
+        contacts: CollectionView['contacts'];
+      }
     | undefined;
   private async discover(source: CollectionSource, rulesKey: string) {
     this.discovery = undefined;
@@ -254,10 +264,10 @@ export class LivingCollections {
       this.discovery = { source, ...(await (await this.outlook).contacts(since)) };
     } else if (source === 'whatsapp' && this.bridge) {
       if (!(await bridgeStatus(this.bridge)).connected) throw new CollectionError(bridgeHelp);
-      const account = await bridgeAccount(this.bridge);
-      const contacts = await bridgeContacts(this.bridge, since);
+      const { account, label } = await bridgeIdentity(this.bridge);
+      const contacts = await bridgeDirectory(this.bridge, account);
       if (account !== (await bridgeAccount(this.bridge))) throw new CollectionError(bridgeHelp);
-      this.discovery = { source, account, contacts };
+      this.discovery = { source, account, label, contacts };
     } else throw new CollectionError('Connect a source before finding senders.');
   }
   constructor(private vault: Vault) {
@@ -273,6 +283,8 @@ export class LivingCollections {
         await (await this.store).list();
         return bridgeAccount(b);
       },
+      changes: bridgeChanges,
+      context: async (account, scope, text) => (await this.store).context(account, scope, text),
       window: replyWindow,
       send: sendDirectReply,
       ask: askAgent,
@@ -281,6 +293,16 @@ export class LivingCollections {
       current: () => this.active,
       now: Date.now,
       analyse,
+      directory: async (binding, account, since) => {
+        const bridge = await this.connect(binding);
+        if ((await this.linked(bridge)) !== account) throw new CollectionError(bridgeHelp);
+        const rows =
+          since === undefined
+            ? await bridgeDirectory(bridge, account)
+            : await bridgeChanges(bridge, account, since);
+        if (account !== (await bridgeAccount(bridge))) throw new CollectionError(bridgeHelp);
+        return rows;
+      },
       read: (...args) => this.read(...args),
     });
   }
@@ -291,7 +313,13 @@ export class LivingCollections {
     this.plan = null;
     this.qr = '';
   }
-  private async read(spec: CollectionSpec, binding: string, since: number, expected: string) {
+  private async read(
+    spec: CollectionSpec,
+    binding: string,
+    since: number,
+    expected: string,
+    newAfter?: number,
+  ) {
     if (spec.source === 'sample')
       return { account: 'example', entries: sampleEntries(Date.now() - 1000) };
     if (spec.source === 'file') {
@@ -312,7 +340,7 @@ export class LivingCollections {
       const account = await bridgeAccount(bridge);
       if (expected && expected !== account)
         throw new CollectionError('Reconnect the original WhatsApp account.');
-      const entries = await bridgeRows(bridge, spec.scope, since);
+      const entries = await bridgeRows(bridge, spec.scope, since, account, newAfter);
       if (account !== (await bridgeAccount(bridge))) throw new CollectionError(bridgeHelp);
       return { account, entries };
     } catch (e) {
@@ -396,6 +424,7 @@ export class LivingCollections {
       rules,
       rulesKey: digest(rules),
       contacts: this.discovery?.contacts ?? null,
+      accountLabel: this.discovery?.label ?? this.recipient?.accountLabel ?? '',
       connected: login.name,
       file: basename(this.file),
       qr: this.qr,
@@ -407,6 +436,11 @@ export class LivingCollections {
     try {
       if (!this.active) throw new CollectionError('Reopen this vault.');
       if (action.type === 'list') return await this.view();
+      if (action.type === 'exclude') {
+        if (action.kind === 'replies') (await this.replies).exclude(action.id, action.scope);
+        else if (action.kind === 'notes') await (await this.store).exclude(action.id, action.scope);
+        return this.view();
+      }
       if (action.type === 'pauseReplies' || action.type === 'removeReplies') {
         await (await this.replies).change(
           action.id,
@@ -496,33 +530,43 @@ export class LivingCollections {
       case 'chat':
         return this.draft(action);
       case 'recipient': {
-        const contact = this.discovery?.contacts?.find((c) => c.scope === action.scope);
+        const current = this.discovery;
         if (
-          !contact ||
+          !current?.contacts ||
+          !current.label ||
           this.recipient ||
           !this.bridge ||
           !this.chat?.ready ||
           this.chat.plan.mode !== 'replies' ||
-          !directRecipient.test(contact.scope) ||
-          this.discovery?.source !== 'whatsapp' ||
+          current.source !== 'whatsapp' ||
           this.chatRules !== action.rulesKey ||
           action.rulesKey !== digest(await collectionRules(this.vault)) ||
-          (await this.linked(this.bridge)) !== this.discovery.account
+          (await this.linked(this.bridge)) !== current.account
         )
           throw new CollectionError(
-            'Choose a direct WhatsApp contact from this account and check the rules.',
+            'Choose direct chats on the connected account and check the rules.',
           );
-        this.account = this.discovery.account;
+        const snapshot = captureAudience(
+          action.audience,
+          current.contacts,
+          current.account,
+          current.label,
+          Date.now(),
+        );
+        const { audience } = snapshot;
+        const eligible = matchesAudience(snapshot, current.account);
+        const selected = current.contacts.filter((c) => eligible(c.scope));
+        const people =
+          audience.mode === 'selected'
+            ? selected.map((c) => `${c.person} · +${c.scope.split('@')[0]}`)
+            : [];
+        this.account = current.account;
         this.binding = this.bridge.directory;
-        this.recipient = { ...contact, context: [] };
+        this.snapshot = snapshot;
+        this.recipient = { audience, accountLabel: current.label, count: selected.length, people };
         this.discovery = undefined;
         this.chat.token = randomUUID();
         this.expires = Date.now() + 600000;
-        return;
-      }
-      case 'readContext': {
-        const person = await this.checkRecipient();
-        person.context = await store.context(this.account, person.scope);
         return;
       }
       case 'enableReplies': {
@@ -535,9 +579,25 @@ export class LivingCollections {
           Date.now() > this.expires
         )
           throw new CollectionError('This review expired. Check your plan again in chat.');
-        const { scope, person } = await this.checkRecipient();
+        const { audience, people } = await this.checkRecipient();
+        const snapshot = this.snapshot;
+        if (
+          !this.bridge ||
+          !snapshot ||
+          !sameDirectory(snapshot, await bridgeDirectory(this.bridge, this.account), this.account)
+        )
+          throw new CollectionError(
+            'Your contact list changed. Start over and check who is included.',
+          );
+        const scope =
+          audience.mode === 'selected' && audience.include.length === 1
+            ? (audience.include[0] ?? 'all')
+            : 'all';
+        const person =
+          scope === 'all' ? 'Direct chats' : (people[0]?.split(' · +')[0] ?? 'Contact');
         await replies.enable(
           {
+            snapshot,
             agent: chat.agent,
             plan: chat.plan,
             scope,
@@ -551,7 +611,7 @@ export class LivingCollections {
               type: 'warning',
               message: 'Replace the reply schedule in another vault?',
               detail:
-                'This number already has a reply schedule for this WhatsApp account. Check your phone for any recent replies. Replacing the schedule removes the old rules and starts fresh here. The daily limit and delivery history still apply.',
+                'A schedule in another vault covers one or more of these contacts. This replaces that entire schedule. Check your phone for any recent replies. Replacing the schedule removes the old rules and starts fresh here. The daily limit and delivery history still apply.',
               buttons: ['Cancel', 'Replace schedule'],
               defaultId: 0,
               cancelId: 0,
@@ -646,12 +706,32 @@ export class LivingCollections {
             : spec.source === 'whatsapp'
               ? (this.bridge?.directory ?? '')
               : '';
+        const current = this.discovery;
+        const snapshot =
+          spec.audience &&
+          !id &&
+          current?.source === 'whatsapp' &&
+          current.contacts &&
+          current.label
+            ? captureAudience(
+                spec.audience,
+                current.contacts,
+                current.account,
+                current.label,
+                Date.now(),
+              )
+            : undefined;
         this.plan = await store.preview(
           spec,
           rulesKey,
           binding,
           id,
-          this.discovery?.source === spec.source ? this.discovery.account : '',
+          current?.source === spec.source
+            ? current.account
+            : spec.source === 'whatsapp' && !id && this.bridge
+              ? await this.linked(this.bridge)
+              : '',
+          snapshot,
         );
         this.token = randomUUID();
         return;

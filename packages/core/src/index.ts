@@ -35,6 +35,7 @@ export {
 } from './ambient.js';
 export { blocksToText } from './blocks-text.js';
 export * from './collections/assistant.js';
+export * from './collections/audience.js';
 export * from './collections/detection.js';
 export * from './collections/model.js';
 export * from './collections/notes.js';

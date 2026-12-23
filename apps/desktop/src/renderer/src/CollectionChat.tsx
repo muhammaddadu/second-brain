@@ -1,4 +1,4 @@
-import type { Agent, AssistantPlan, ReplyView } from '@brain/core';
+import type { Agent, AssistantPlan, Audience, ReplyView } from '@brain/core';
 import {
   ArrowRight,
   ArrowUp,
@@ -31,11 +31,404 @@ type ChatProps = Controls &
   };
 type Chat = NonNullable<CollectionView['chat']>;
 type Person = NonNullable<CollectionView['recipient']>;
-const limits = {
-  strict: 'Thanks only',
-  cautious: 'Thanks and greetings',
-  balanced: 'Thanks, greetings, acknowledgements, check-ins and availability questions',
+type Mode = Audience['mode'];
+type Contact = NonNullable<CollectionView['contacts']>[number];
+export const audienceNames: Record<Mode, string> = {
+  selected: 'Choose people',
+  existing: 'Current chats only',
+  everyone: 'Everyone, including new chats',
+  new: 'New chats only',
 };
+const audienceHints: Record<Mode, string> = {
+  selected: 'Pick people by name or number.',
+  existing: 'Keep the list fixed when you start.',
+  everyone: 'Add new chats automatically.',
+  new: 'Skip chats you already have.',
+};
+const modes: Mode[] = ['selected', 'existing', 'everyone', 'new'];
+export const directNumber = (scope: string) => scope.replace(/^(\d+)@s\.whatsapp\.net$/, '+$1');
+
+export function AudienceChoices({
+  choose,
+  hint,
+}: {
+  choose: (mode: Mode) => void;
+  hint: Mode | undefined;
+}) {
+  return (
+    <>
+      <p>
+        Choose who to include. This checks your linked account and reads names and numbers from all
+        direct chats, without opening messages.
+      </p>
+      <div className="lc-audience-grid">
+        {modes.map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            aria-label={audienceNames[mode]}
+            onClick={() => choose(mode)}
+          >
+            <span>
+              <strong>{audienceNames[mode]}</strong>
+              {mode === hint && <small>Suggested</small>}
+            </span>
+            <span>{audienceHints[mode]}</span>
+            <ChevronRight size={15} />
+          </button>
+        ))}
+      </div>
+      <p className="lc-scope-hint">
+        Phone numbers only. You can leave people out before you confirm.
+      </p>
+    </>
+  );
+}
+
+const resultPage = 30;
+export function ContactSearch({
+  contacts,
+  selected,
+  toggle,
+  exclude = false,
+  extra,
+  limit,
+}: {
+  contacts: Contact[];
+  selected: string[];
+  toggle: (contact: Contact) => void;
+  exclude?: boolean;
+  extra?: (contact: Contact) => ReactNode;
+  limit?: number;
+}) {
+  const [query, setQuery] = useState('');
+  const [visible, setVisible] = useState(resultPage);
+  const needle = query.trim().toLowerCase();
+  const digits = needle.replace(/[\s()+-]/g, '');
+  const matches = needle
+    ? contacts.filter(
+        ({ scope, person }) =>
+          person.toLowerCase().includes(needle) ||
+          scope.toLowerCase().includes(needle) ||
+          (/^\d+$/.test(digits) && scope.includes(digits)),
+      )
+    : contacts;
+  const checked = new Set(selected);
+  return (
+    <>
+      <div className="lc-search-people">
+        <input
+          type="search"
+          aria-label="Search people"
+          placeholder="Search by name or number"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.currentTarget.value);
+            setVisible(resultPage);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
+        />
+        <span role="status">
+          {matches.length} {needle ? 'found' : matches.length === 1 ? 'person' : 'people'}
+        </span>
+      </div>
+      {!matches.length ? (
+        <p>
+          {needle
+            ? 'No matches. Try a different name or number.'
+            : 'No eligible direct chats found.'}
+        </p>
+      ) : (
+        <ul
+          className="lc-contacts"
+          aria-label={exclude ? 'People to exclude' : 'People to include'}
+        >
+          {matches.slice(0, visible).map((contact) => {
+            const on = checked.has(contact.scope);
+            return (
+              <li key={contact.scope}>
+                <label className="lc-check">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={!on && limit !== undefined && checked.size >= limit}
+                    aria-label={(exclude ? 'Exclude ' : 'Select ') + contact.scope}
+                    onChange={() => toggle(contact)}
+                  />
+                  <span>
+                    <strong>
+                      <bdi>{contact.person || 'Unnamed sender'}</bdi>
+                    </strong>
+                    <bdi>{directNumber(contact.scope)}</bdi>
+                  </span>
+                </label>
+                {on && extra?.(contact)}
+              </li>
+            );
+          })}
+          {matches.length > visible && (
+            <li>
+              <button
+                type="button"
+                className="lc-text"
+                onClick={() => setVisible((n) => n + resultPage)}
+              >
+                Show more
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ExcludeNumber({
+  add,
+  exclude,
+  live = false,
+  busy = false,
+}: {
+  add: (scope: string) => Promise<boolean> | boolean;
+  exclude: string[];
+  live?: boolean;
+  busy?: boolean;
+}) {
+  const [text, setText] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const digits = text.trim().replace(/[\s()+-]/g, '');
+  const scope = `${digits}@s.whatsapp.net`;
+  const valid = /^[1-9]\d{0,14}$/.test(digits);
+  const duplicate = exclude.includes(scope);
+  async function commit() {
+    if (!valid || duplicate) {
+      setInvalid(true);
+      input.current?.focus();
+      return;
+    }
+    if (await add(scope)) {
+      setText('');
+      setInvalid(false);
+      input.current?.setCustomValidity('');
+    }
+  }
+  return (
+    <>
+      <div className="lc-add-exception">
+        <input
+          ref={input}
+          type="tel"
+          autoComplete="off"
+          aria-label="Phone number to exclude"
+          placeholder="+44 7700 900123"
+          value={text}
+          disabled={busy}
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            setText(value);
+            setInvalid(false);
+            if (!live)
+              e.currentTarget.setCustomValidity(
+                value ? 'Add the exclusion or clear this field.' : '',
+              );
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commit();
+            }
+          }}
+        />
+        <button className="lc-btn" type="button" disabled={busy} onClick={commit}>
+          {live ? 'Exclude number' : 'Add exclusion'}
+        </button>
+      </div>
+      {invalid && (
+        <p role="alert">
+          {duplicate ? 'Already excluded.' : 'Include the country code and phone number.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function scopeCount(audience: Audience, contacts: Contact[]) {
+  if (audience.mode === 'new') return 0;
+  if (audience.mode === 'selected') return audience.include.length;
+  const excluded = new Set(audience.exclude);
+  return contacts.reduce((n, c) => n + Number(!excluded.has(c.scope)), 0);
+}
+export function AudienceSummary({
+  audience,
+  count,
+  accountLabel,
+  people,
+  replies = false,
+}: {
+  audience: Audience;
+  count?: number;
+  accountLabel?: string;
+  people?: string[];
+  replies?: boolean;
+}) {
+  const labels = people?.length ? people : audience.include.map(directNumber);
+  return (
+    <div className="lc-audience-summary">
+      <strong>
+        {audience.mode === 'selected' ? 'Selected people' : audienceNames[audience.mode]}
+      </strong>
+      {count !== undefined && (
+        <span>
+          {' '}
+          · {count} {count === 1 ? 'chat' : 'chats'} now
+        </span>
+      )}
+      {accountLabel && (
+        <p>
+          WhatsApp account · <bdi>{accountLabel}</bdi>
+        </p>
+      )}
+      {audience.mode === 'selected' && (
+        <div className="lc-identities">
+          {labels.map((name) => (
+            <bdi key={name}>{name}</bdi>
+          ))}
+        </div>
+      )}
+      {(audience.mode === 'everyone' || audience.mode === 'new') && (
+        <p className="lc-warning">
+          {replies
+            ? 'Strangers who message you from a new number can receive automatic replies.'
+            : 'New chats with strangers will be included automatically.'}
+          {audience.mode === 'new' && ' Existing chats stay out.'}
+        </p>
+      )}
+      {audience.mode === 'existing' && (
+        <p>This covers the direct chats in your account when you start.</p>
+      )}
+      {!!audience.exclude.length && (
+        <>
+          <p>Excluded · {audience.exclude.length}</p>
+          <div className="lc-identities">
+            {audience.exclude.map((scope) => (
+              <bdi key={scope}>{directNumber(scope)}</bdi>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function AudienceEditor({
+  audience,
+  contacts,
+  change,
+  accountLabel,
+}: {
+  audience: Audience;
+  contacts: Contact[];
+  change: (value: Audience) => void;
+  accountLabel: string;
+}) {
+  const selected = audience.mode === 'selected';
+  const ids = selected ? audience.include : audience.exclude;
+  const update = (list: string[]) =>
+    change({ ...audience, ...(selected ? { include: list } : { exclude: list }) });
+  const toggle = (scope: string) =>
+    update(ids.includes(scope) ? ids.filter((id) => id !== scope) : [...ids, scope]);
+  const count = scopeCount(audience, contacts);
+  const byId = new Map(contacts.map((c) => [c.scope, c.person]));
+  return (
+    <div className="lc-edit-audience">
+      <div className="lc-row">
+        <strong>{audienceNames[audience.mode]}</strong>
+        <span role="status">
+          {accountLabel} · {count} {count === 1 ? 'chat' : 'chats'} now
+        </span>
+      </div>
+      <p>
+        {selected ? 'Check each phone number before continuing.' : audienceHints[audience.mode]}
+      </p>
+      {!selected && <h3>Who should be left out?</h3>}
+      {!!ids.length && (
+        <div className="lc-identities">
+          {ids.map((scope) => (
+            <button
+              key={scope}
+              type="button"
+              onClick={() => toggle(scope)}
+              aria-label={(selected ? 'Deselect ' : 'Remove exclusion ') + scope}
+            >
+              <bdi>
+                {byId.get(scope)} {directNumber(scope)}
+              </bdi>
+              <X size={13} />
+            </button>
+          ))}
+        </div>
+      )}
+      {audience.mode !== 'new' && contacts.length > 0 && (
+        <ContactSearch
+          contacts={contacts}
+          selected={ids}
+          exclude={!selected}
+          toggle={(contact) => toggle(contact.scope)}
+        />
+      )}
+      {!contacts.length && selected && <p>No eligible direct chats found.</p>}
+      {(audience.mode === 'everyone' || audience.mode === 'new') && (
+        <>
+          <p>Exclude a number even if it hasn’t contacted you yet. Include the country code.</p>
+          <ExcludeNumber
+            exclude={ids}
+            add={(scope) => {
+              toggle(scope);
+              return true;
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function InstalledAudience({
+  audience,
+  id,
+  kind,
+  send,
+  busy,
+}: Pick<Controls, 'send' | 'busy'> & {
+  audience: Audience;
+  id: string;
+  kind: 'notes' | 'replies';
+}) {
+  return (
+    <>
+      <AudienceSummary audience={audience} replies={kind === 'replies'} />
+      {audience.mode !== 'selected' && (
+        <details className="lc-disclosure">
+          <summary>Exclude a number</summary>
+          <p>
+            Enter a number with its country code. This stops future{' '}
+            {kind === 'replies' ? 'replies' : 'updates'} for that number. To include it again,
+            remove this schedule and set it up again.
+          </p>
+          <ExcludeNumber
+            live
+            busy={busy}
+            exclude={audience.exclude}
+            add={async (scope) => !!(await send({ type: 'exclude', id, kind, scope }))}
+          />
+        </details>
+      )}
+    </>
+  );
+}
 const shortcuts = ['Keep notes about my projects', 'Reply for me on WhatsApp'];
 
 function Policy({ plan, agents, agent, intervals }: Pick<Chat, 'plan' | 'agent'> & Labels) {
@@ -52,6 +445,14 @@ function Policy({ plan, agents, agent, intervals }: Pick<Chat, 'plan' | 'agent'>
         {agents[agent]} · {intervals[plan.minutes]} · {plan.sensitivity}
       </p>
       <dl>
+        <dt>When</dt>
+        <dd>
+          {plan.sensitivity === 'strict'
+            ? 'Only unmistakable matches'
+            : plan.sensitivity === 'cautious'
+              ? 'Clear, low-risk exchanges'
+              : 'Low-risk exchanges, including questions the conversation can answer'}
+        </dd>
         <dt>Tone</dt>
         <dd>{plan.tone}</dd>
         <dt>Reply to</dt>
@@ -59,10 +460,11 @@ function Policy({ plan, agents, agent, intervals }: Pick<Chat, 'plan' | 'agent'>
         <dt>Never</dt>
         <dd>{plan.never}</dd>
       </dl>
-      <h3>Exact replies</h3>
+      <h3>How a reply might sound</h3>
       <p>
-        {limits[plan.sensitivity]}. Only these exact replies can be sent. If several match, only one
-        goes out.
+        {agents[agent]} writes a new reply using this conversation, your writing style and relevant
+        notes. A second AI check can stop it. These examples show the tone. Actual wording will
+        vary.
       </p>
       <ul className="lc-rule-list">
         {Array.from(examples, ([key, rule]) => (
@@ -88,8 +490,9 @@ function Policy({ plan, agents, agent, intervals }: Pick<Chat, 'plan' | 'agent'>
         ))}
       </ul>
       <p>
-        Messages older than 20 minutes are skipped. At most one reply every 30 minutes and six in 24
-        hours for this person. Keep Second Brain open with this vault selected.
+        Only messages that arrive after you enable replies qualify. Messages older than 20 minutes
+        are skipped. At most one reply every 30 minutes and six in 24 hours per person. Keep Second
+        Brain open with this vault selected.
       </p>
       {plan.minutes > 20 && (
         <p className="lc-warning">
@@ -119,6 +522,7 @@ function ReplyReview({
   ...labels
 }: Controls & Labels & { chat: Chat; person: Person; back: () => void; clear: () => void }) {
   const [approved, setApproved] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
@@ -131,34 +535,60 @@ function ReplyReview({
           Edit in chat
         </button>
       </div>
+      <AudienceSummary {...person} replies />
       <p>
-        WhatsApp will send replies to{' '}
-        <strong>
-          <bdi>{person.person}</bdi> · {labels.senderLabel(person.scope)}
-        </strong>{' '}
-        only. Check the number and verify the sending account in WhatsApp → Linked devices.
+        Check the sending account in WhatsApp → Linked devices. To change who’s included, start
+        over.
       </p>
       <Policy {...labels} plan={chat.plan} agent={chat.agent} />
       <div className="lc-rules">
         <h3>Vault rules</h3>
+        <p>These stay on this computer.</p>
         {view.rules.trim() ? <pre>{view.rules}</pre> : <p>This vault has no written rules.</p>}
+        <h3>What the AI will see</h3>
         <p>
-          {labels.agents[chat.agent]} checks your rules against up to 100 characters from each
-          eligible message. Its provider may process that text twice and charge for usage.
+          For each eligible message, {labels.agents[chat.agent]} receives your reply rules and the
+          following context for that person. The provider may process it twice to write and check
+          the reply, and may charge for usage.
         </p>
+        <ul className="lc-silent">
+          <li>The incoming message, up to 1,500 characters.</li>
+          <li>
+            Up to 10 previous messages from the last 14 days, up to 500 characters each, including
+            examples of how you write.
+          </li>
+          <li>Up to three matching lines from their person note, up to 300 characters each.</li>
+        </ul>
         <p>
-          Only new messages count. Replies go out automatically without asking you again. You can
-          pause or remove this at any time.
+          For a first conversation, the AI uses the incoming message and your instructions only. AI
+          can misunderstand context or reveal information. Replies go out automatically without a
+          chance to edit them first.
         </p>
       </div>
+      <label className="lc-check">
+        <input
+          type="checkbox"
+          checked={sharing}
+          onChange={(event) => setSharing(event.currentTarget.checked)}
+        />
+        I approve sharing this context with {labels.agents[chat.agent]} for each eligible message.
+      </label>
       <label className="lc-check">
         <input
           type="checkbox"
           checked={approved}
           onChange={(event) => setApproved(event.currentTarget.checked)}
         />
-        I’ve checked the sending account in WhatsApp, reviewed the vault rules and approve sharing
-        eligible messages and sending these replies to {labels.senderLabel(person.scope)}.
+        <span>
+          I approve automatic replies for{' '}
+          <strong>
+            {person.audience.mode === 'selected'
+              ? 'the selected people'
+              : audienceNames[person.audience.mode]}
+          </strong>
+          {person.audience.exclude.length > 0 ? ' with the exclusions shown above' : ''}. I’ve
+          checked the sending account and reviewed the vault rules.
+        </span>
       </label>
       <div className="lc-footer">
         <button type="button" className="lc-text" onClick={back}>
@@ -167,7 +597,7 @@ function ReplyReview({
         <button
           type="button"
           className="lc-btn lc-primary"
-          disabled={!approved}
+          disabled={!approved || !sharing}
           onClick={async () => {
             if (await send({ type: 'enableReplies', token: chat.token, rulesKey: view.rulesKey }))
               clear();
@@ -180,125 +610,68 @@ function ReplyReview({
   );
 }
 
-function ChooseRecipient({ view, send, connection, senderLabel }: ChatProps) {
-  const [contacts, setContacts] = useState<CollectionView['contacts']>(null);
-  const connected = view.pairing === 'connected';
-  const choose = async () => {
-    const result = await send({ type: 'discover', source: 'whatsapp', rulesKey: view.rulesKey });
-    if (result) setContacts(result.contacts);
-  };
-  return (
-    <div className="lc-reply-target">
-      <h3>Who should get replies?</h3>
-      {!connected ? (
-        connection
-      ) : !contacts ? (
-        <>
-          <p>
-            WhatsApp is connected. Check sender details from the last 7 days to choose one person.
-            No message text is read at this step.
-          </p>
-          <button type="button" className="lc-btn lc-primary" onClick={choose}>
-            Choose person <ArrowRight size={14} />
-          </button>
-        </>
-      ) : (
-        <>
-          <p>Check the phone number. You can start over to choose someone else.</p>
-          {!contacts.length && <p role="status">No recent contacts found.</p>}
-          <ul className="lc-contacts" aria-label="WhatsApp contacts">
-            {contacts.map((contact) => (
-              <li key={contact.scope}>
-                {/^[1-9]\d{0,14}@s\.whatsapp\.net$/.test(contact.scope) ? (
-                  <button
-                    type="button"
-                    className="lc-pick-recipient"
-                    aria-label={`Select ${contact.scope}`}
-                    onClick={() =>
-                      send({ type: 'recipient', scope: contact.scope, rulesKey: view.rulesKey })
-                    }
-                  >
-                    <span>
-                      <strong>
-                        <bdi>{contact.person}</bdi>
-                      </strong>
-                      {senderLabel(contact.scope)}
-                    </span>
-                    <ChevronRight size={16} />
-                  </button>
-                ) : (
-                  <span>
-                    <strong>
-                      <bdi>{contact.person}</bdi>
-                    </strong>
-                    Replies need a direct phone number. WhatsApp only supplied a private ID.
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="lc-text" onClick={choose}>
-            Check for new contacts
-          </button>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Personalise({
-  person,
-  provider,
+function ChooseRecipient({
+  view,
   send,
-  attach,
-}: {
-  person: Person;
-  provider: string;
-  send: Controls['send'];
-  attach: (line: string) => void;
-}) {
-  const [checked, setChecked] = useState(false);
+  connection,
+  onReady,
+}: ChatProps & { onReady: (token: string) => void }) {
+  const [draft, setDraft] = useState<{ audience: Audience; contacts: Contact[]; label: string }>();
+  const choose = async (mode: Mode) => {
+    const result = await send({ type: 'discover', source: 'whatsapp', rulesKey: view.rulesKey });
+    if (result?.contacts)
+      setDraft({
+        audience: { mode, include: [], exclude: [] },
+        contacts: result.contacts,
+        label: result.accountLabel,
+      });
+  };
+  if (view.pairing !== 'connected') return <div className="lc-reply-target">{connection}</div>;
+  if (!draft)
+    return (
+      <div className="lc-reply-target">
+        <h3>Who can receive automatic replies?</h3>
+        <AudienceChoices choose={choose} hint={view.chat?.plan.audience} />
+      </div>
+    );
+  const { audience, contacts, label } = draft;
+  const count = scopeCount(audience, contacts);
   return (
-    <details className="lc-disclosure">
-      <summary>Personalise using a person note</summary>
-      <p>
-        Read this person’s collected note locally. Choose a line to include with your next message
-        to {provider}.
-      </p>
-      <button
-        className="lc-btn"
-        type="button"
-        onClick={async () => {
-          if (await send({ type: 'readContext' })) setChecked(true);
-        }}
-      >
-        Read person note
-      </button>
-      {checked && !person.context.length && (
-        <p role="status">
-          No matching note excerpts found. You can describe your preferences in chat.
-        </p>
-      )}
-      {person.context.map((line) => (
-        <button key={line} type="button" className="lc-context" onClick={() => attach(line)}>
-          {line}
-          <ChevronRight size={15} />
+    <form
+      className="lc-reply-target"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!count && (audience.mode === 'selected' || audience.mode === 'existing')) return;
+        const result = await send({ type: 'recipient', audience, rulesKey: view.rulesKey });
+        if (result?.chat && result.recipient) onReady(result.chat.token);
+      }}
+    >
+      <AudienceEditor
+        audience={audience}
+        contacts={contacts}
+        accountLabel={label}
+        change={(next) => setDraft({ ...draft, audience: next })}
+      />
+      <div className="lc-footer">
+        <button type="button" className="lc-text" onClick={() => setDraft(undefined)}>
+          Change audience
         </button>
-      ))}
-    </details>
+        <button
+          type="submit"
+          className="lc-btn lc-primary"
+          disabled={!count && (audience.mode === 'selected' || audience.mode === 'existing')}
+        >
+          Review replies <ArrowRight size={14} />
+        </button>
+      </div>
+    </form>
   );
 }
-
 export function CollectionChat(props: ChatProps) {
-  const { view, busy, send, agents, notes, senderLabel } = props;
+  const { view, busy, send, agents, notes } = props;
   const { chat, recipient } = view;
   const [choice, setChoice] = useState<Agent>();
   const [message, setMessage] = useState('');
-  const [excerpt, setExcerpt] = useState<{ scope: string; line: string }>();
-  const context =
-    recipient && recipient.scope === excerpt?.scope && chat?.plan.mode === 'replies'
-      ? excerpt.line
-      : '';
   const [history, setHistory] = useState<{ message: string; answer: string; token: string }[]>([]);
   const [choosing, setChoosing] = useState(false);
   const [review, setReview] = useState('');
@@ -308,7 +681,7 @@ export function CollectionChat(props: ChatProps) {
   const provider = agent && agents[agent];
   const enabled = agent && view.cli[agent];
   const canSend = !!enabled && !!message.trim() && !busy;
-  const dirty = !!message.trim() || !!context;
+  const dirty = !!message.trim();
   const hasRecipient = chat?.plan.mode === 'replies' && recipient;
   const panel = useRef<HTMLDivElement>(null);
   async function submit() {
@@ -317,13 +690,12 @@ export function CollectionChat(props: ChatProps) {
       type: 'chat',
       message: message.trim(),
       agent,
-      ...(context ? { context } : {}),
     });
     if (!result?.chat) return;
     const { answer, token } = result.chat;
     setHistory((old) => [...old, { message: message.trim(), answer, token }].slice(-8));
     setMessage('');
-    setExcerpt(undefined);
+
     setReview('');
     if (result.chat.plan.mode !== 'replies') setChoosing(false);
     requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest' }));
@@ -337,7 +709,7 @@ export function CollectionChat(props: ChatProps) {
     setHistory([]);
     setMessage('');
     setChoosing(false);
-    setExcerpt(undefined);
+
     setReview('');
   };
   if (!agent && !chat)
@@ -399,19 +771,13 @@ export function CollectionChat(props: ChatProps) {
           )}
           {hasRecipient && (
             <div className="lc-reply-target">
-              <strong>
-                <MessageCircle size={15} /> <bdi>{recipient.person}</bdi> ·{' '}
-                {senderLabel(recipient.scope)}
-              </strong>
-              <Personalise
-                person={recipient}
-                provider={agents[chat.agent]}
-                send={send}
-                attach={(line) => {
-                  setExcerpt({ scope: recipient.scope, line });
-                  fill(message || 'Use this note excerpt to refine my reply rules.');
-                }}
-              />
+              <AudienceSummary {...recipient} replies />
+              <p>Start over to choose a different audience.</p>
+            </div>
+          )}
+          {chat?.plan.mode === 'replies' && choosing && !recipient && (
+            <div hidden={!chat.ready || dirty || !enabled}>
+              <ChooseRecipient {...props} onReady={setReview} />
             </div>
           )}
           {chat?.ready && !dirty && enabled && (
@@ -437,9 +803,7 @@ export function CollectionChat(props: ChatProps) {
                 >
                   Review replies <ArrowRight size={14} />
                 </button>
-              ) : choosing ? (
-                <ChooseRecipient {...props} />
-              ) : (
+              ) : choosing ? null : (
                 <button
                   className="lc-btn lc-primary"
                   type="button"
@@ -457,19 +821,6 @@ export function CollectionChat(props: ChatProps) {
           ) : (
             <>
               <div className="lc-composer">
-                {context && (
-                  <div className="lc-attached">
-                    <span>Include with this message · {context}</span>
-                    <button
-                      type="button"
-                      className="lc-text"
-                      aria-label="Remove note excerpt"
-                      onClick={() => setExcerpt(undefined)}
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                )}
                 <textarea
                   ref={input}
                   rows={chat ? 2 : 3}
@@ -518,9 +869,8 @@ export function CollectionChat(props: ChatProps) {
                 </div>
               </div>
               <p className="lc-chat-privacy">
-                {provider} receives your message{chat ? ' and the last question and plan' : ''}
-                {context ? ' and selected note excerpt' : ''}.{' '}
-                {chat ? 'Changes need your approval.' : 'You choose the contacts yourself.'}
+                {provider} receives your message{chat ? ' and the last question and plan' : ''}.{' '}
+                {chat ? 'Changes need your approval.' : 'You choose who’s included.'}
               </p>
               {!chat && (
                 <div className="lc-shortcuts">
@@ -563,20 +913,33 @@ export function InstalledReply({
     <article className="lc-job">
       <div className="lc-row">
         <h3>
-          Replies to <bdi>{job.person}</bdi>
+          {job.audience &&
+          (job.audience.mode !== 'selected' || job.audience.include.length !== 1) ? (
+            'WhatsApp replies'
+          ) : (
+            <>
+              Replies to <bdi>{job.person}</bdi>
+            </>
+          )}
         </h3>
         <span className="lc-state" data-alert={!!job.error || uncertain} data-muted={paused}>
           {paused ? 'Paused' : job.error ? 'Needs attention' : 'Active'}
         </span>
       </div>
       <p>
-        WhatsApp · {labels.senderLabel(job.scope)} · {labels.agents[job.agent]} ·{' '}
+        {job.accountLabel || labels.senderLabel(job.scope)} · {labels.agents[job.agent]} ·{' '}
         {labels.intervals[job.plan.minutes]}
       </p>
       <p>
         {job.sent} sent · {job.held} skipped {job.last > 0 && `· Last check ${time(job.last)}`}{' '}
         {!paused && `· Next ${time(job.next)}`}
       </p>
+      {job.legacy && (
+        <p className="lc-warning">
+          This older schedule is paused. Remove it and create a new one to review how the AI writes
+          and sends replies.
+        </p>
+      )}
       {job.status && <p>{job.status}</p>}
       {job.error && !uncertain && <p className="lc-warning">{job.error}</p>}
       {uncertain && (
@@ -595,16 +958,12 @@ export function InstalledReply({
           </label>
         </div>
       )}
-      <details className="lc-disclosure">
-        <summary>Approved replies and rules</summary>
-        <Policy {...labels} plan={job.plan} agent={job.agent} />
-      </details>
       {removing ? (
         <div className="lc-slab">
-          <strong>Stop automatic replies to {labels.senderLabel(job.scope)}?</strong>
+          <strong>Remove this automatic reply schedule?</strong>
           <p>
-            Removing the rules won’t undo messages already sent. Check your phone before setting
-            this person up again.
+            Removing the rules won’t undo messages already sent. Check your phone before setting up
+            replies again.
           </p>
           <div className="lc-actions">
             <button
@@ -627,19 +986,21 @@ export function InstalledReply({
         </div>
       ) : (
         <div className="lc-actions">
-          <button
-            type="button"
-            className="lc-btn"
-            disabled={pending || (paused && (busy || (uncertain && !checked)))}
-            onClick={async () => {
-              setChecked(false);
-              if (paused) await send({ type: 'resumeReplies', id, checked });
-              else await stop('pauseReplies');
-            }}
-          >
-            {paused ? <Play size={14} /> : <Pause size={14} />}
-            {paused ? 'Resume replies' : 'Pause replies'}
-          </button>
+          {!job.legacy && (
+            <button
+              type="button"
+              className="lc-btn"
+              disabled={pending || (paused && (busy || (uncertain && !checked)))}
+              onClick={async () => {
+                setChecked(false);
+                if (paused) await send({ type: 'resumeReplies', id, checked });
+                else await stop('pauseReplies');
+              }}
+            >
+              {paused ? <Play size={14} /> : <Pause size={14} />}
+              {paused ? 'Resume replies' : 'Pause replies'}
+            </button>
+          )}
           <button
             type="button"
             className="lc-text"
@@ -649,6 +1010,15 @@ export function InstalledReply({
             Remove replies
           </button>
         </div>
+      )}
+      {job.audience && (
+        <InstalledAudience id={id} audience={job.audience} kind="replies" busy={busy} send={send} />
+      )}
+      {!job.legacy && (
+        <details className="lc-disclosure">
+          <summary>Reply rules and examples</summary>
+          <Policy {...labels} plan={job.plan} agent={job.agent} />
+        </details>
       )}
     </article>
   );

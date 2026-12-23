@@ -92,8 +92,16 @@
   display: inline-block;
   vertical-align: text-bottom;
 }
-.lc-reply-target p + button {
-  margin-top: 14px;
+.lc-confirm {
+  font-size: 14px;
+  padding: clamp(14px, 3cqw, 24px);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.lc-reply-target > strong svg {
+  display: inline-block;
+  vertical-align: text-bottom;
 }
 .lc-pick-recipient,
 .lc-context,
@@ -198,4 +206,136 @@
   .lc-policy dl {
     gap: 6px 10px;
   }
+}
+
+.lc-audience-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.lc-audience-grid button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  text-align: left;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--lc-line);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--lc-quiet);
+}
+.lc-audience-grid button:hover,
+.lc-audience-grid button:focus-visible {
+  border-color: var(--lc-rust);
+  background: color-mix(in srgb, var(--lc-peach) 32%, var(--paper));
+}
+.lc-audience-grid strong {
+  font-size: 14px;
+}
+.lc-audience-grid small {
+  color: var(--lc-leaf);
+  font-weight: 600;
+  margin-left: 8px;
+}
+.lc-audience-grid :where(svg) {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.lc .lc-scope-hint {
+  font-size: 12px;
+  margin-top: 12px;
+}
+.lc-edit-audience,
+.lc-audience-summary {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.lc-edit-audience .lc-row strong {
+  font-size: 15px;
+}
+.lc-edit-audience .lc-row span {
+  color: var(--lc-leaf);
+  font-weight: 570;
+}
+.lc-edit-audience h3 {
+  margin-top: 18px;
+}
+.lc-search-people,
+.lc-add-exception {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--lc-quiet);
+  margin-top: 12px;
+}
+.lc-search-people input,
+.lc-add-exception input {
+  flex: 1 1 150px;
+  min-width: 0;
+  font-size: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--lc-line);
+  background: var(--raised);
+  color: var(--ink);
+  border-radius: 8px;
+}
+.lc-identities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 140px;
+  overflow: auto;
+  padding: 4px;
+}
+.lc-identities > :is(bdi, button) {
+  background: var(--lc-soft);
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lc-identities > :where(button:hover) {
+  color: var(--lc-rust);
+}
+.lc-confirm .lc-check + .lc-check {
+  margin-top: 14px;
+}
+.lc-confirm .lc-rules h3 {
+  margin-top: 12px;
+}
+.lc-confirm .lc-silent {
+  color: var(--lc-quiet);
+}
+.lc-reply-target .lc-footer {
+  background: transparent;
+}
+.lc-edit-audience .lc-contacts {
+  max-height: min(32vh, 266px);
+}
+@container collections (max-width: 600px) {
+  .lc-audience-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .lc-audience-grid :where(button) {
+    padding: 10px 12px;
+    gap: 2px 6px;
+  }
+}
+
+.lc-search-people input::placeholder,
+.lc-add-exception input::placeholder {
+  color: var(--lc-quiet);
+  opacity: 1;
+}
+.lc-edit-audience :focus-visible,
+.lc-audience-grid :focus-visible {
+  scroll-margin-block: 10px;
 }

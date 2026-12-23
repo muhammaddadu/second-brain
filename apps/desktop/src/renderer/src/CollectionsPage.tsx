@@ -1,4 +1,4 @@
-import type { AssistantPlan, CollectionSource, CollectionSpec } from '@brain/core';
+import type { AssistantPlan, Audience, CollectionSource, CollectionSpec } from '@brain/core';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,7 +23,18 @@ import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import type { CollectionAction, CollectionView, JobView, Preset } from '../../shared/collections';
 import './collections.css';
-import { CollectionChat, InstalledReply } from './CollectionChat';
+import {
+  AudienceChoices,
+  AudienceEditor,
+  AudienceSummary,
+  audienceNames,
+  CollectionChat,
+  ContactSearch,
+  InstalledAudience,
+  InstalledReply,
+  scopeCount,
+  directNumber as senderLabel,
+} from './CollectionChat';
 
 type Step = 'library' | 'source' | 'settings' | 'preview';
 type Controls = {
@@ -83,14 +94,15 @@ function contactsFor({ scope, person, additional }: CollectionSpec): Contact[] {
   return scope ? [{ scope, person }, ...(additional ?? [])] : [];
 }
 function jobTitle(spec: CollectionSpec) {
-  const people = spec.additional?.length ? `${1 + spec.additional.length} people` : spec.person;
+  if (spec.audience) return spec.kind === 'people' ? 'People' : spec.project;
+  const people = spec.additional?.length
+    ? `${String(1 + spec.additional.length)} people`
+    : spec.person;
   if (spec.kind === 'people') return people;
   return spec.kind === 'projects' ? spec.project : `${people} · ${spec.project}`;
 }
-function senderLabel(scope: string) {
-  return scope.replace(/^(\d+)@s\.whatsapp\.net$/, '+$1');
-}
 function Senders({ spec }: { spec: CollectionSpec }) {
+  if (spec.audience) return <AudienceSummary audience={spec.audience} />;
   return (
     <ul className="lc-senders" aria-label="Selected senders">
       {contactsFor(spec).map(({ scope, person }) => (
@@ -133,7 +145,7 @@ function SourceDetails({ spec, paths = [] }: { spec: CollectionSpec; paths?: str
   return (
     <details className="lc-disclosure lc-details">
       <summary>Source details</summary>
-      <Senders spec={spec} />
+      {!spec.audience && <Senders spec={spec} />}
       {paths.map((path) => (
         <code key={path}>{path}</code>
       ))}
@@ -280,8 +292,8 @@ function Library({ begin }: { begin: (preset: Preset) => void }) {
         </button>
       </div>
       <p className="lc-hint">
-        <ShieldCheck size={16} /> Choose up to {senderLimit} senders from WhatsApp, Outlook or a
-        JSON feed. Review the changes before installing.
+        <ShieldCheck size={16} /> Choose who to include from WhatsApp, Outlook or a JSON feed.
+        Review the changes before installing.
       </p>
     </div>
   );
@@ -330,6 +342,7 @@ function Installed({
   onOpen,
 }: { job: JobView; edit: () => void; onOpen: Props['onOpen'] } & Controls) {
   const [removing, setRemoving] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const { id, spec, paused, error } = job;
   const running = view.running === id;
   const external = spec.host === 'external';
@@ -354,6 +367,7 @@ function Installed({
               ? 'Request processed'
               : 'Scheduled';
   const SourceIcon = sources[spec.source].icon;
+  const limitLinks = 8;
   const readable = noteNames(view.jobs.flatMap((item) => item.paths));
   return (
     <article className="lc-job">
@@ -370,7 +384,9 @@ function Installed({
       <p className="lc-inline">
         <SourceIcon size={15} />
         {sources[spec.source].label} ·{' '}
-        {spec.kind === 'projects' && !spec.additional?.length && <>{spec.person} · </>}
+        {spec.kind === 'projects' && !spec.audience && !spec.additional?.length && (
+          <>{spec.person} · </>
+        )}
         {agents[spec.agent]}
         {spec.host !== 'manual' && ` · ${cadence(spec)}`}
       </p>
@@ -385,17 +401,25 @@ function Installed({
           sure this computer is awake when it runs.
         </p>
       )}
+      {spec.audience && (
+        <InstalledAudience audience={spec.audience} id={id} kind="notes" busy={busy} send={send} />
+      )}
       {job.paths.length > 0 && (
         <div className="lc-links">
-          {job.paths.map((path) => (
+          {(expanded ? job.paths : job.paths.slice(0, limitLinks)).map((path) => (
             <button key={path} className="lc-text" type="button" onClick={() => onOpen(path)}>
               {path.startsWith('People/') ? <UsersRound size={14} /> : <FolderTree size={14} />}
               {readable(path)}
             </button>
           ))}
+          {job.paths.length > limitLinks && (
+            <button type="button" className="lc-text" onClick={() => setExpanded(!expanded)}>
+              {expanded ? 'Show fewer notes' : `Show all ${job.paths.length} notes`}
+            </button>
+          )}
         </div>
       )}
-      <SourceDetails spec={spec} paths={job.paths} />
+      {(!spec.audience || job.paths.length > 0) && <SourceDetails spec={spec} paths={job.paths} />}
       {external && <Handoff job={job} />}
       {removing ? (
         <div className="lc-slab">
@@ -689,6 +713,7 @@ type Draft = {
 };
 type Discovery = {
   picker: Picker | undefined;
+  hint: Audience['mode'] | undefined;
   setPicker: (picker: Picker | undefined) => void;
 };
 function RecentSenders({
@@ -716,67 +741,52 @@ function RecentSenders({
         </button>
       </div>
       {!picker.options.length ? (
-        <p role="status">
-          No recent senders found. Enter a sender manually or check another source.
-        </p>
+        <p role="status">No senders found. Enter a sender manually or check another source.</p>
       ) : (
         <>
           <p>
             Check the names before you continue.{' '}
             {spec.kind !== 'people' && 'Their updates will go in one project.'}
           </p>
-          <ul className="lc-contacts" aria-label="Recent senders">
-            {picker.options.map((option) => {
-              const current = selected.find((sender) => sender.scope === option.scope);
+          <ContactSearch
+            contacts={picker.options}
+            selected={selected.map((s) => s.scope)}
+            limit={senderLimit}
+            toggle={(option) =>
+              choose(
+                selected.some((s) => s.scope === option.scope)
+                  ? selected.filter((s) => s.scope !== option.scope)
+                  : [...selected, option],
+              )
+            }
+            extra={(option) => {
+              const current = selected.find((s) => s.scope === option.scope);
               return (
-                <li key={option.scope}>
-                  <label className="lc-check">
+                current && (
+                  <label className="lc-field">
                     <input
-                      type="checkbox"
-                      aria-label={`Select ${option.scope}`}
-                      checked={!!current}
-                      disabled={!current && selected.length >= senderLimit}
-                      onChange={() =>
+                      type="text"
+                      aria-label={`Name for ${option.scope}`}
+                      autoComplete="off"
+                      required
+                      maxLength={60}
+                      value={current.person}
+                      placeholder="Full name"
+                      onChange={(event) =>
                         choose(
-                          current
-                            ? selected.filter((sender) => sender !== current)
-                            : [...selected, option],
+                          selected.map((sender) =>
+                            sender === current
+                              ? { ...sender, person: event.currentTarget.value }
+                              : sender,
+                          ),
                         )
                       }
                     />
-                    <span>
-                      <strong>
-                        <bdi>{option.person || 'Unnamed sender'}</bdi>
-                      </strong>
-                      <bdi>{senderLabel(option.scope)}</bdi>
-                    </span>
                   </label>
-                  {current && (
-                    <label className="lc-field">
-                      <input
-                        type="text"
-                        aria-label={`Name for ${option.scope}`}
-                        autoComplete="off"
-                        required
-                        maxLength={60}
-                        value={current.person}
-                        placeholder="Full name"
-                        onChange={(event) =>
-                          choose(
-                            selected.map((sender) =>
-                              sender === current
-                                ? { ...sender, person: event.currentTarget.value }
-                                : sender,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                  )}
-                </li>
+                )
               );
-            })}
-          </ul>
+            }}
+          />
         </>
       )}
     </div>
@@ -820,6 +830,7 @@ function Source({
   editing,
   picker,
   setPicker,
+  hint,
   ...controls
 }: Draft & Controls & Discovery) {
   const { view, send } = controls;
@@ -867,9 +878,12 @@ function Source({
     resetSelection();
     setManual(true);
   }
-  async function discover() {
+  async function discover(mode: Audience['mode'] = 'selected') {
     const result = await send({ type: 'discover', source, rulesKey: view.rulesKey });
-    if (result?.contacts) setPicker({ options: result.contacts });
+    if (!result?.contacts) return;
+    if (mode !== 'selected')
+      change({ person: 'Everyone', scope: 'all', audience: { mode, include: [], exclude: [] } });
+    setPicker({ options: result.contacts });
   }
   if (editing)
     return (
@@ -880,7 +894,10 @@ function Source({
         <Senders spec={spec} />
         {source !== 'sample' && (
           <>
-            <p>Continue with your saved connection or repair it here.</p>
+            <p>
+              Continue with your saved connection or repair it here. To change who’s included, set
+              up a new collection.
+            </p>
             <details className="lc-disclosure">
               <summary>Repair connection</summary>
               {source === 'file' ? (
@@ -915,13 +932,23 @@ function Source({
           <strong className="lc-inline">
             <Icon size={16} />
             {label}
+            {source === 'whatsapp' && picker && !spec.audience && view.accountLabel && (
+              <span> · {view.accountLabel}</span>
+            )}
             {isOutlook && view.connected && ` · ${view.connected}`}
           </strong>
           <button type="button" className="lc-text" onClick={resetSelection}>
-            Change source
+            {source === 'whatsapp' ? 'Change audience' : 'Change source'}
           </button>
         </div>
-        {picker ? (
+        {picker && spec.audience ? (
+          <AudienceEditor
+            audience={spec.audience}
+            contacts={picker.options}
+            accountLabel={view.accountLabel}
+            change={(audience) => change({ audience })}
+          />
+        ) : picker ? (
           <RecentSenders
             spec={spec}
             change={change}
@@ -992,7 +1019,9 @@ function Source({
           <h2>{label}</h2>
           {ready && <span className="lc-state">{source === 'file' ? 'Ready' : 'Connected'}</span>}
         </div>
-        {ready ? (
+        {ready && source === 'whatsapp' ? (
+          <AudienceChoices choose={discover} hint={hint} />
+        ) : ready ? (
           <>
             {isOutlook && <p>{view.connected}</p>}
             {source === 'file' && <p>{view.file}</p>}
@@ -1002,7 +1031,7 @@ function Source({
                 : 'See who contacted you in the past 7 days. This checks sender details only.'}
             </p>
             <div className="lc-actions">
-              <button type="button" className="lc-btn lc-primary" onClick={discover}>
+              <button type="button" className="lc-btn lc-primary" onClick={() => discover()}>
                 Choose people <ArrowRight size={15} />
               </button>
             </div>
@@ -1056,7 +1085,9 @@ function Source({
         {ready && (
           <>
             <p>
-              Choose from up to 30 senders in the last 100 messages, or enter one sender yourself.
+              {source === 'whatsapp'
+                ? 'Use an exact phone number or direct chat ID for one person.'
+                : 'Choose from up to 30 senders in the last 100 messages, or enter one sender yourself.'}
             </p>
             <div className="lc-actions">
               <button type="button" className="lc-btn" onClick={enterManually}>
@@ -1101,7 +1132,18 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
     <>
       <div className="lc-summary">
         <strong>{jobTitle(spec)}</strong> · {sources[spec.source].label}
-        {!sample && <Senders spec={spec} />}
+        {!sample && !spec.audience && <Senders spec={spec} />}
+        {spec.audience && (
+          <AudienceSummary
+            audience={spec.audience}
+            {...(!editing && view.contacts
+              ? { count: scopeCount(spec.audience, view.contacts), accountLabel: view.accountLabel }
+              : {})}
+          />
+        )}
+        {!spec.audience && spec.source === 'whatsapp' && !editing && view.accountLabel && (
+          <p>WhatsApp account · {view.accountLabel}</p>
+        )}
         {spec.source === 'outlook' && view.connected && <p>Signed in as {view.connected}</p>}
         {sample && (
           <p>
@@ -1111,7 +1153,7 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
       </div>
       {!sample && (
         <div className="lc-pair">
-          {!editing && (
+          {!editing && spec.audience?.mode !== 'new' && (
             <label className="lc-field">
               First import
               <select
@@ -1265,10 +1307,12 @@ function Updates({ view, spec, change, editing }: Draft & { view: CollectionView
 
 function Review({
   paths,
+  view,
   preview,
   editing,
 }: {
   paths: string[];
+  view: CollectionView;
   preview: NonNullable<CollectionView['preview']>;
   editing: boolean;
 }) {
@@ -1305,14 +1349,23 @@ function Review({
           {sources[spec.source].label} · {agents[spec.agent]}
           {spec.agent !== 'local' && ` (${spec.depth})`} · {cadence(spec)}
         </p>
-        {(spec.additional?.length || spec.kind === 'projects') && (
-          <p>
-            {contactsFor(spec)
-              .map((sender) => sender.person)
-              .join(', ')}
-          </p>
+        {spec.audience ? (
+          <AudienceSummary
+            audience={spec.audience}
+            {...(!editing && view.contacts
+              ? { count: scopeCount(spec.audience, view.contacts), accountLabel: view.accountLabel }
+              : {})}
+          />
+        ) : (
+          (spec.additional?.length || spec.kind === 'projects') && (
+            <p>
+              {contactsFor(spec)
+                .map((sender) => sender.person)
+                .join(', ')}
+            </p>
+          )
         )}
-        <SourceDetails spec={spec} />
+        {!spec.audience && <SourceDetails spec={spec} />}
         <p>
           {spec.host === 'manual'
             ? 'Use Run now when you want to check for new messages.'
@@ -1370,7 +1423,13 @@ function validate(spec: CollectionSpec, view: CollectionView, editing: boolean) 
   if (spec.source === 'whatsapp') {
     if (!editing && view.pairing !== 'connected')
       return 'Connect the bridge and link your phone first.';
-    if (!/^\d+@(s\.whatsapp\.net|lid)$/.test(spec.scope))
+    if (
+      !editing &&
+      spec.audience?.mode === 'existing' &&
+      !scopeCount(spec.audience, view.contacts ?? [])
+    )
+      return 'Include at least one current chat or change the audience.';
+    if (!spec.audience && !/^\d+@(s\.whatsapp\.net|lid)$/.test(spec.scope))
       return 'Check the phone number or direct chat ID.';
   }
   if (
@@ -1446,6 +1505,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
   const [spec, setSpec] = useState<CollectionSpec>(() => (preset ? initial(preset) : blank));
   const [target, setTarget] = useState<JobView>();
   const [picker, setPicker] = useState<Picker>();
+  const [hint, setHint] = useState<Audience['mode']>();
   const [accepted, setAccepted] = useState<string>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -1495,6 +1555,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
             setNotice('Automatic replies enabled.');
             requestAnimationFrame(() => heading.current?.scrollIntoView({ block: 'start' }));
           }
+          if (action.type === 'exclude') setNotice('Number excluded from future runs.');
           if (action.type === 'removeReplies') setNotice('Automatic replies removed.');
           if (action.type === 'remove')
             setNotice('Collection removed. Your notes are still in the vault.');
@@ -1567,6 +1628,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
     if (!(await send({ type: 'cancel' }))) return;
     setPicker(undefined);
     setTarget(job);
+    setHint(plan?.audience);
     const draft = initial(choice);
     if (plan && choice.source !== 'sample') {
       draft.project = plan.project;
@@ -1584,6 +1646,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
       const next = { ...old, ...patch };
       // A new selection always replaces the entire set of sender IDs.
       if (patch.scope !== undefined && !patch.additional) delete next.additional;
+      if (patch.scope !== undefined && !patch.audience) delete next.audience;
       return next;
     });
     setAccepted(undefined);
@@ -1783,7 +1846,9 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                     ? target
                       ? 'Check your connection'
                       : picker
-                        ? 'Choose people'
+                        ? spec.audience
+                          ? 'Confirm who’s included'
+                          : 'Choose people'
                         : spec.source === 'sample'
                           ? 'Try it with sample messages'
                           : 'Where are your messages?'
@@ -1796,6 +1861,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                     {...controls}
                     {...draft}
                     picker={picker}
+                    hint={hint}
                     setPicker={setPicker}
                     send={sendSource}
                   />
@@ -1813,7 +1879,11 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                       />
                       <span>
                         I’ve reviewed the vault rules and allow this preview to read matching
-                        messages.
+                        messages
+                        {spec.audience
+                          ? ` for ${audienceNames[spec.audience.mode].toLowerCase()}`
+                          : ''}
+                        .
                         {spec.agent !== 'local'
                           ? ` I agree to share excerpts with ${agents[spec.agent]} for analysis.`
                           : ''}
@@ -1824,6 +1894,7 @@ function Workspace({ root, preset, onOpen, onRefresh }: Props) {
                 {step === 'preview' &&
                   (view.preview ? (
                     <Review
+                      view={view}
                       paths={view.jobs.flatMap((job) => job.paths)}
                       preview={view.preview}
                       editing={!!target}

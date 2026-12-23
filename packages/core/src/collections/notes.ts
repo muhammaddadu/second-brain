@@ -265,25 +265,35 @@ export async function applyNotes(vault: Vault, patches: Patch[], guard: () => Pr
 const personBase = (name: string, key: string) => `People/${name} ${key.slice(0, 10)}`;
 
 /** Read a single verified collection note on demand. No search or lookups by title. */
-export async function personContext(vault: Vault, name: string, key: string) {
+export async function personContext(vault: Vault, name: string, key: string, incoming: string) {
   const base = personBase(name, key);
-  if (!(await inspect(resolveInVault(vault, 'People'), true))) return [];
+  if (!(await inspect(resolveInVault(vault, 'People'), true))) return { lines: [], revision: '' };
   const paths = [];
   for (const ext of [NOTE_EXTENSION, MARKDOWN_NOTE_EXTENSION]) {
     const path = resolveInVault(vault, base + ext);
     if (await inspect(path)) paths.push(path);
   }
   const path = paths[0];
-  if (paths.length !== 1 || !path) return [];
+  if (paths.length !== 1 || !path) return { lines: [], revision: '' };
   const raw = await readText(path);
   const note = path.endsWith(NOTE_EXTENSION) ? parseNote(raw) : parseMarkdownHead(raw);
-  if (note.meta.livingCollection !== digest(base).slice(0, 16)) return [];
+  if (note.meta.livingCollection !== digest(base).slice(0, 16)) return { lines: [], revision: '' };
   const text = 'blocks' in note ? blocksToText(note.blocks) : note.body;
-  return [
+  const terms = new Set(
+    (incoming.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []).filter(
+      (word) =>
+        !/^(?:hello|thanks|thank|please|think|what|which|were|when|where|with|would|could|should|will|have|from|your|this|that|they|there|about|just|some|more|know|like|very|really|good|does|much|then|them|nice|well|want|also|only|need|look|into|been|today|again|tomorrow|yesterday)$/.test(
+          word,
+        ),
+    ),
+  );
+  const lines = [
     ...new Set(
       text
         .split(/\r?\n/)
         .map((s) => s.trim())
+        .filter((s) => !/^Writing style in this sample|^Project ·/i.test(s))
+        .map((s) => s.replace(/^.{1,40} UTC · WhatsApp · (?:Excerpt|AI summary) · /, ''))
         .filter(
           (s) =>
             s.length >= 3 &&
@@ -294,5 +304,14 @@ export async function personContext(vault: Vault, name: string, key: string) {
         )
         .map(plain),
     ),
-  ].slice(-6);
+  ].reverse();
+  const score = (line: string) =>
+    (line.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []).filter((word) => terms.has(word)).length;
+  return {
+    lines: lines
+      .filter((line) => score(line) > 0)
+      .sort((a, b) => score(b) - score(a))
+      .slice(0, 3),
+    revision: digest(raw),
+  };
 }

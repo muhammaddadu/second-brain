@@ -274,3 +274,9 @@ Append-only log of mistakes made in this project and how they were corrected. Re
 **What went wrong:** The first reply validator treated names as safe text. A suggested name could add a commitment to a reply. An account or rules change between checks could also expose a message to a second model call.
 **Why:** Draft fields were trusted for more than display and the first guard was reused across asynchronous boundaries.
 **Fix / Correct approach:** Restrict every outgoing clause, including salutations. Keep routing outside the model. Recheck before each disclosure and at delivery, with a durable event reservation before the network write.
+
+## Recheck the whole conversation boundary before using AI (2026-12-23)
+
+**What went wrong:** A plausible reply to a stranger passed two model checks even though the answer had no supporting history. A newly synced conversation could also appear new before its older messages arrived.
+**Why:** Two calls can make the same mistake. The latest message alone cannot establish the start of a conversation, the age of an entire burst or which account wrote older messages.
+**Fix / Correct approach:** Verify the sender and owner throughout the scoped thread. Check the earliest chat and burst timestamps again before disclosing context or sending. Exclude generated messages from writing examples and omit unrelated People note lines. Require clarification or silence for questions without owner history. Test with a real model on synthetic conversations and an intentionally overconfident reviewer.

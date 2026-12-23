@@ -20,8 +20,8 @@ Second Brain is a cross-platform desktop app for keeping notes in folders you ow
 
 ## Highlights
 
-- **[Living Collections](docs/guides/agent-integration.md#living-collections).** Preview how selected conversations become linked People and Projects notes. Try a local sample or connect a feed, WhatsApp bridge or Outlook. Run on demand or set an interval. Describe your setup in chat with Codex or Claude Code. You can also [approve automatic WhatsApp replies](docs/guides/agent-integration.md#automatic-whatsapp-replies) for one person at a time.
-
+- **[Living Collections](docs/guides/agent-integration.md#living-collections).** Try a local sample, or connect Outlook, a WhatsApp bridge or a JSON feed. Preview linked People and Projects notes before scheduling updates. On WhatsApp, choose individual chats, all current chats, new chats only or everyone, with exclusions.
+- **[Automatic WhatsApp replies](docs/guides/agent-integration.md#automatic-whatsapp-replies).** With separate approval, Codex or Claude Code writes a fresh reply and checks it before sending. Review who can receive replies and what conversation history and People note excerpts your provider may see. There’s no review prompt for each send.
 - **Local-first & private.** Notes are plain `.note.json` files (Markdown import/export everywhere). The search index is derived and rebuildable; remote embeddings, message connections and CLI summaries are optional.
 - **Rich editor.** BlockNote with inline **Mermaid diagrams**, and **`[[wikilinks]]`** with backlinks.
 - **Find anything.** Keyword (SQLite FTS) + optional **semantic search** — including a **built-in on-device model** (EmbeddingGemma), or Ollama / LM Studio / OpenAI / Bedrock. Plus a **knowledge graph** of tag, semantic, and link relationships.

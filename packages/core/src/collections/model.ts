@@ -1,6 +1,17 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
+export const directRecipient = /^[1-9]\d{0,14}@s\.whatsapp\.net$/;
+export const audienceMode = z.enum(['selected', 'existing', 'everyone', 'new']);
+const addresses = z
+  .array(z.string().regex(directRecipient))
+  .refine((ids) => new Set(ids).size === ids.length);
+export const audienceSchema = z
+  .strictObject({ mode: audienceMode, include: addresses, exclude: addresses })
+  .refine((a) =>
+    a.mode === 'selected' ? a.include.length > 0 && a.exclude.length === 0 : a.include.length === 0,
+  );
+export type Audience = z.infer<typeof audienceSchema>;
 export const providers = z.enum(['whatsapp', 'outlook', 'file', 'sample']);
 export const kinds = z.enum(['people', 'projects', 'linked']);
 const label = z
@@ -19,6 +30,7 @@ export const collectionSpec = z
     person: label,
     project: label,
     scope: sender,
+    audience: audienceSchema.optional(),
     additional: z.array(contact).max(7).optional(),
     agent: z.enum(['local', 'codex', 'claude']),
     depth: z.enum(['brief', 'detailed']),
@@ -29,6 +41,13 @@ export const collectionSpec = z
   .strict()
   .refine((s) => s.host !== 'external' || s.agent !== 'local')
   .refine((s) => {
+    if (s.audience)
+      return (
+        s.source === 'whatsapp' &&
+        s.audience.mode !== 'selected' &&
+        s.scope === 'all' &&
+        !s.additional
+      );
     const scopes = [s, ...(s.additional ?? [])].map((c) =>
       s.source === 'outlook' ? c.scope.toLowerCase() : c.scope,
     );

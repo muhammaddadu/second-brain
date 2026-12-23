@@ -2,6 +2,7 @@ import type {
   Addition,
   Agent,
   AssistantPlan,
+  Audience,
   CollectionKind,
   CollectionSource,
   CollectionSpec,
@@ -26,7 +27,8 @@ export type JobView = {
 export type CollectionView = {
   readiness: Readiness;
   chat: { answer: string; plan: AssistantPlan; ready: boolean; agent: Agent; token: string } | null;
-  recipient: { scope: string; person: string; context: string[] } | null;
+  recipient: { audience: Audience; count: number; accountLabel: string; people: string[] } | null;
+  accountLabel: string;
   replies: ReplyView[];
   jobs: JobView[];
   running: string;
@@ -47,7 +49,6 @@ export type CollectionAction =
       type:
         | 'list'
         | 'resetChat'
-        | 'readContext'
         | 'useBridge'
         | 'file'
         | 'bridge'
@@ -61,8 +62,9 @@ export type CollectionAction =
         | 'forgetOutlook'
         | 'stopBridge';
     }
-  | { type: 'chat'; agent: Agent; message: string; context?: string }
-  | { type: 'recipient'; scope: string; rulesKey: string }
+  | { type: 'chat'; agent: Agent; message: string }
+  | { type: 'recipient'; audience: Audience; rulesKey: string }
+  | { type: 'exclude'; id: string; scope: string; kind: 'notes' | 'replies' }
   | { type: 'enableReplies'; rulesKey: string; token: string }
   | { type: 'detect'; outlookOnly?: boolean }
   | { type: 'resumeReplies'; id: string; checked: boolean }
