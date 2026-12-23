@@ -4,6 +4,27 @@ import { Icon } from './Nav';
 
 const views = [
   {
+    id: 'library',
+    label: 'Collections',
+    alt: 'The Living Collections library offers People, Projects or both together, and a sample to try.',
+    description:
+      'Try People & Projects with the sample. See how Rowan’s note links to the walking guide without connecting an account.',
+  },
+  {
+    id: 'preview',
+    label: 'Preview',
+    alt: 'A desktop preview shows the additions to Rowan Mills’s note and the link to the Trail guide project.',
+    description:
+      'Check what Second Brain will add before you install a collection. If you set a schedule, later updates happen automatically.',
+  },
+  {
+    id: 'installed',
+    label: 'Schedule',
+    alt: 'A running collection links Rowan Mills and Cass Ellis to the Trail guide. The next check is in 15 minutes.',
+    description:
+      'See what the last check added. Open a note, run another check or pause the schedule.',
+  },
+  {
     id: 'write',
     label: 'Write',
     alt: 'A project note about offline maps, with tags, a linked note and a list for the next walk.',
@@ -29,7 +50,7 @@ const views = [
     label: 'Graph',
     alt: 'A graph connecting the trail guide to the map storage note, field journal and other related notes.',
     description:
-      'Follow links between projects, people and ideas. Explore connections through shared tags and similar passages.',
+      'Follow the links from a project to your other notes. Shared tags and similar passages can reveal connections you missed.',
   },
   {
     id: 'memory',
@@ -44,6 +65,8 @@ export function Product() {
   const [view, setView] = useState<(typeof views)[number]>(views[0]);
   const dialog = useRef<HTMLDialogElement>(null);
   const src = asset(`shots/${view.id}.webp`);
+  const collectionShot = ['library', 'preview', 'installed'].includes(view.id);
+  const dimensions = collectionShot ? { width: 1160, height: 760 } : { width: 2240, height: 1400 };
   return (
     <section aria-label="Product tour" className="wrap tour" id="product">
       <figure id="see">
@@ -54,7 +77,7 @@ export function Product() {
           onClick={() => dialog.current?.showModal()}
         >
           <img src={asset('lake.webp')} className="lake" alt="" width={1942} height={809} />
-          <img src={src} className="screen" alt={view.alt} width={2240} height={1400} />
+          <img src={src} className="screen" alt={view.alt} {...dimensions} />
           <span className="enlarge">
             <Icon name="expand" />
           </span>
@@ -84,7 +107,7 @@ export function Product() {
         </form>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus here to pan the enlarged image on narrow screens. */}
         <section className="zoom" aria-label="Scrollable screenshot" tabIndex={0}>
-          <img src={src} alt={view.alt} width={2240} height={1400} />
+          <img src={src} alt={view.alt} {...dimensions} />
         </section>
       </dialog>
     </section>

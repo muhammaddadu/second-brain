@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Ambient } from './components/Ambient';
+import { Collections } from './components/Collections';
 import { Download } from './components/Download';
 import { Hero } from './components/Hero';
 import { Memory } from './components/Memory';
@@ -10,6 +11,26 @@ import { fetchLatestRelease, GITHUB_URL, GUIDES, type ReleaseInfo } from './lib/
 import { ThemeProvider } from './lib/theme';
 
 const questions = [
+  [
+    'How do I connect WhatsApp or Outlook?',
+    'For WhatsApp, use a running verygoodplugins WhatsApp MCP bridge or build one in the app with Git, Go 1.26 or later and a C compiler. To pair a new device, scan the QR code with your phone. For Outlook, enter a Microsoft Entra public client ID and sign in with Microsoft.',
+  ],
+  [
+    'How does Second Brain find recent senders?',
+    'Enter one sender yourself or choose Find recent senders. Second Brain checks up to 100 incoming messages from the past seven days and lists up to 30 senders. You can pick up to eight per collection. Nobody else joins automatically.',
+  ],
+  [
+    'How much of my account can a collection see?',
+    'Second Brain uses incoming text from the WhatsApp direct chats you select, or Inbox subjects and previews from the Outlook senders you choose. The unofficial WhatsApp bridge can also sync and store other chats on this computer. Microsoft’s permission covers your whole mailbox. Only link accounts on a device you trust.',
+  ],
+  [
+    'Can I run a collection without AI?',
+    'Yes. Second Brain can save excerpts and count how many messages contain a question mark. For AI summaries, sign in to the Codex or Claude Code command line tool. The provider may receive up to 800 characters per message during the preview and on later runs.',
+  ],
+  [
+    'Can Codex or Claude run the schedule?',
+    'Yes, if your client supports local recurring tasks. Install the Second Brain command line tool, copy the setup instructions into your client and confirm the schedule there. Check the run history in Second Brain to see when it worked. You can also use the built-in timer every 15 or 30 minutes, hourly or daily. Both options need Second Brain running with the right vault open.',
+  ],
   [
     'Can I keep my Markdown files?',
     'Yes. Open the folder and edit your .md files in place. You can also create rich notes in JSON, organise them in tables and boards, and export your notes to Markdown. Drawings stay in Excalidraw format.',
@@ -24,7 +45,7 @@ const questions = [
   ],
   [
     'What happens when I quit the app?',
-    'By default, Second Brain checks for changes the next time you open it. To keep the last folder up to date, choose a built-in model and enable background indexing in Settings → Semantic search. The helper waits for external power and groups rapid edits together.',
+    'Collection checks stop when you quit. By default, Second Brain checks your files for changes the next time you open it. To keep the last folder up to date, choose a built-in model and enable background indexing in Settings → Semantic search. The helper waits for external power and groups rapid edits together.',
   ],
   [
     'Which agents can I connect?',
@@ -60,6 +81,7 @@ export default function App() {
         <main id="main">
           <Hero release={release} />
           <Product />
+          <Collections />
           <Memory />
           <Ambient />
           <section id="questions" className="wrap spread">

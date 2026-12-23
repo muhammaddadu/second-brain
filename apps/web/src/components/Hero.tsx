@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { asset } from '../lib/assets';
 import { type Device, detectDevice, suggestDownload } from '../lib/device';
-import { RELEASES_URL, type ReleaseInfo } from '../lib/downloads';
+import type { ReleaseInfo } from '../lib/downloads';
 import { InstallerLinks, MAC_HELP } from './Download';
 import { Icon } from './Nav';
 
@@ -9,23 +9,24 @@ export function Hero({ release }: { release: ReleaseInfo | null }) {
   return (
     <section className="wrap hero" id="vision">
       <div className="intro">
-        <a className="release" href={release?.htmlUrl ?? RELEASES_URL}>
+        <a className="release" href="#collections">
           <span aria-hidden="true" className="stamp">
             ✳
           </span>
-          {release?.tag && <span className="version">{release.tag}</span>} What’s new{' '}
-          <Icon name="external" />
+          {release?.tag && <span className="version">{release.tag}</span>} Try Living Collections
+          <Icon name="next" />
         </a>
         <h1>
-          Your notes, in
+          From chats to
           <br />
-          <em>your next chat.</em>
+          <em>linked notes.</em>
         </h1>
-        <p>
-          Keep notes and drawings on your computer. Let Codex, Claude Code or Gemini CLI find your
-          notes and recall the project lessons you approve.
+        <p className="intro-copy">
+          Pick the people you’re working with. Second Brain turns their WhatsApp messages or Outlook
+          email previews into linked notes on your computer.
         </p>
         <DownloadActions release={release} />
+        <p className="systems">For Mac, Windows and Linux</p>
       </div>
       <img
         className="swallow"

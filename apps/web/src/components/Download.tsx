@@ -15,7 +15,7 @@ export function Download({ release }: { release: ReleaseInfo | null }) {
         </h2>
         <p>
           Choose a desktop installer, then open a folder or start a new one. You don’t need an
-          account.
+          account for local notes.
         </p>
         <a className="text-link" href={url}>
           {release?.tag} Release notes <Icon name="external" />

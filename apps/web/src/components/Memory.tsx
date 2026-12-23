@@ -18,9 +18,9 @@ export function Memory() {
           agent can suggest a check for the next release.
         </p>
         <p>
-          Add a project in <strong>Agent memory</strong>. Second Brain skips repeats and flags
-          similar lessons. You can compare the proposed change with the original and edit it before
-          you decide.
+          Add a project in <strong>Agent memory</strong>. Second Brain skips exact repeats and can
+          flag similar lessons. Compare the suggestion with the original and edit it before you
+          decide.
         </p>
         <p>Only approved lessons can return in future chats for that project.</p>
         <a className="text-link" href={`${GUIDES}/agent-integration.md#project-memory`}>

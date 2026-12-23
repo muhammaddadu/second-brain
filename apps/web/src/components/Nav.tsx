@@ -35,6 +35,9 @@ const paths = {
   menu: 'M3 7h18M3 16h18',
   close: 'M4 4l16 16M4 20 20 4',
   expand: 'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5',
+  library: 'M4 4v16M8 4v16M12 4v16M15 5l5 15',
+  preview: 'M3 5h8M3 10h8M3 15h5M11 16l3 3 7-9',
+  installed: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
   write: 'M15 5l4 4M5 15 17 3a2.8 2.8 0 0 1 4 4L9 19l-6 2z',
   draw: 'M4 17C14 4 1 2 3 13c2 13 10-15 11-3s4 2 7 1M3 21h18',
   find: 'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
@@ -91,6 +94,7 @@ export function Nav() {
         </button>
         <nav id="links" aria-label="Main" data-open={open}>
           <a href="#product">Product tour</a>
+          <a href="#collections">Collections</a>
           <a href="#memory">Agent memory</a>
           <a href="#ambient">Note sharing</a>
           <a href="#questions">FAQ</a>
